@@ -146,8 +146,6 @@ module Codec.Archive.Zip
   )
 where
 
-import Codec.Archive.Zip.Internal qualified as I
-import Codec.Archive.Zip.Internal.Type
 import Conduit (PrimMonad)
 import Control.Monad
 import Control.Monad.Base (MonadBase (..))
@@ -174,9 +172,14 @@ import System.Directory
 import System.FilePath ((</>))
 import System.FilePath qualified as FP
 import System.IO.Error (isDoesNotExistError)
+
+import Codec.Archive.Zip.Internal qualified as I
+import Codec.Archive.Zip.Internal.Type
+
 #ifndef mingw32_HOST_OS
-import Codec.Archive.Zip.Unix qualified as Unix
 import System.Posix qualified as Unix
+
+import Codec.Archive.Zip.Unix qualified as Unix
 #endif
 
 ----------------------------------------------------------------------------
@@ -232,7 +235,7 @@ data ZipState = ZipState
 -- specified file if it already exists. See 'withArchive' if you want to
 -- work with an existing archive.
 createArchive ::
-  (MonadIO m) =>
+  MonadIO m =>
   -- | Location of the archive file to create
   FilePath ->
   -- | Actions that create the archive's content
@@ -276,7 +279,7 @@ createArchive path m = liftIO $ do
 -- design decision to make it impossible to create non-portable archives
 -- with this library.
 withArchive ::
-  (MonadIO m) =>
+  MonadIO m =>
   -- | Location of the archive to work with
   FilePath ->
   -- | Actions on that archive

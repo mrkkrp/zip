@@ -15,8 +15,6 @@
 -- Low-level, non-public types and operations.
 module Codec.Archive.Zip.Internal where
 
-import Codec.Archive.Zip.CP437 (decodeCP437)
-import Codec.Archive.Zip.Internal.Type
 import Conduit (PrimMonad)
 import Control.Applicative (many, (<|>))
 import Control.Exception (bracketOnError, catchJust)
@@ -55,6 +53,9 @@ import System.Directory
 import System.FilePath
 import System.IO
 import System.IO.Error (isDoesNotExistError)
+
+import Codec.Archive.Zip.CP437 (decodeCP437)
+import Codec.Archive.Zip.Internal.Type
 #ifndef mingw32_HOST_OS
 import Codec.Archive.Zip.Unix qualified as Unix
 #endif
@@ -110,7 +111,8 @@ data PendingAction
 -- archive.
 data ProducingActions = ProducingActions
   { paCopyEntry :: Map FilePath (Map EntrySelector EntrySelector),
-    paSinkEntry :: Map EntrySelector (EntryOrigin, ConduitT () ByteString (ResourceT IO) ())
+    paSinkEntry ::
+      Map EntrySelector (EntryOrigin, ConduitT () ByteString (ResourceT IO) ())
   }
 
 -- | A collection of editing actions, that is, actions that modify already
@@ -318,7 +320,10 @@ withNewFile fpath action =
       -- here since we could be interrupted with an async exception after
       -- the file has been renamed. Therefore, we silently ignore
       -- `DoesNotExistError`.
-      catchJust (guard . isDoesNotExistError) (removeFile path) (const $ pure ())
+      catchJust
+        (guard . isDoesNotExistError)
+        (removeFile path)
+        (const $ pure ())
 
 -- | Determine what the comment in the new archive will look like given its
 -- original value and a collection of pending actions.
@@ -1054,7 +1059,7 @@ locateECD path h = sizeCheck
 -- Helpers
 
 -- | Rename an entry (key) in a 'Map'.
-renameKey :: (Ord k) => k -> k -> Map k a -> Map k a
+renameKey :: Ord k => k -> k -> Map k a -> Map k a
 renameKey ok nk m = case M.lookup ok m of
   Nothing -> m
   Just e -> M.insert nk e (M.delete ok m)
