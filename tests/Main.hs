@@ -6,9 +6,6 @@
 
 module Main (main) where
 
-import Codec.Archive.Zip
-import Codec.Archive.Zip.CP437
-import Codec.Archive.Zip.Unix
 import Control.Monad
 import Control.Monad.IO.Class
 import Data.Bits
@@ -39,6 +36,10 @@ import System.IO.Error (isDoesNotExistError)
 import System.IO.Temp
 import Test.Hspec
 import Test.QuickCheck hiding ((.&.))
+
+import Codec.Archive.Zip
+import Codec.Archive.Zip.CP437
+import Codec.Archive.Zip.Unix
 
 ffffffff :: Natural
 #ifdef HASKELL_ZIP_DEV_MODE
@@ -173,7 +174,8 @@ instance Arbitrary EM where
           }
         action
 
-data EC = EC (Map EntrySelector EntryDescription) (ZipArchive ()) deriving (Show)
+data EC = EC (Map EntrySelector EntryDescription) (ZipArchive ())
+  deriving (Show)
 
 instance Arbitrary EC where
   arbitrary = do
@@ -299,7 +301,9 @@ withArchiveSpec = do
     it "throws 'ParsingFailed' exception" $ \path -> do
       B.writeFile path B.empty
       withArchive path (return ())
-        `shouldThrow` isParsingFailed path "Cannot locate end of central directory"
+        `shouldThrow` isParsingFailed
+          path
+          "Cannot locate end of central directory"
   context "when called with occupied path (empty archive)" $
     it "does not overwrite the file unnecessarily" $ \path -> do
       B.writeFile path emptyArchive

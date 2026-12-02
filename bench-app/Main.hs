@@ -1,9 +1,10 @@
 module Main (main) where
 
-import Codec.Archive.Zip
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.FilePath
+
+import Codec.Archive.Zip
 
 main :: IO ()
 main = do
