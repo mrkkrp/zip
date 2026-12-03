@@ -1,150 +1,171 @@
-cabal-version:   2.4
-name:            zip
-version:         2.2.2
-license:         BSD-3-Clause
-license-file:    LICENSE.md
-maintainer:      Mark Karpov <markkarpov92@gmail.com>
-author:          Mark Karpov <markkarpov92@gmail.com>
-tested-with:     ghc ==9.10.3 ghc ==9.12.4 ghc ==9.14.1
-homepage:        https://github.com/mrkkrp/zip
-bug-reports:     https://github.com/mrkkrp/zip/issues
-synopsis:        Operations on zip archives
-description:     Operations on zip archives.
-category:        Codec
-build-type:      Simple
+cabal-version: 2.4
+name: zip
+version: 2.2.2
+license: BSD-3-Clause
+license-file: LICENSE.md
+maintainer: Mark Karpov <markkarpov92@gmail.com>
+author: Mark Karpov <markkarpov92@gmail.com>
+tested-with:
+  ghc ==9.10.3
+  ghc ==9.12.4
+  ghc ==9.14.1
+
+homepage: https://github.com/mrkkrp/zip
+bug-reports: https://github.com/mrkkrp/zip/issues
+synopsis: Operations on zip archives
+description: Operations on zip archives.
+category: Codec
+build-type: Simple
 extra-doc-files:
-    CHANGELOG.md
-    README.md
+  CHANGELOG.md
+  README.md
 
 source-repository head
-    type:     git
-    location: https://github.com/mrkkrp/zip.git
+  type: git
+  location: https://github.com/mrkkrp/zip.git
 
 flag dev
-    description: Turn on development settings.
-    default:     False
-    manual:      True
+  description: Turn on development settings.
+  default: False
+  manual: True
 
 flag disable-bzip2
-    description:
-        Removes dependency on bzip2 C library and hence support for BZip2 entries.
+  description:
+    Removes dependency on bzip2 C library and hence support for BZip2 entries.
 
-    default:     False
-    manual:      True
+  default: False
+  manual: True
 
 flag disable-zstd
-    description:
-        Removes dependency on zstd C library and hence support for Zstandard entries.
+  description:
+    Removes dependency on zstd C library and hence support for Zstandard entries.
 
-    default:     False
-    manual:      True
+  default: False
+  manual: True
 
 library
-    exposed-modules:
-        Codec.Archive.Zip
-        Codec.Archive.Zip.CP437
-        Codec.Archive.Zip.Unix
-        Codec.Archive.Zip.Internal
-        Codec.Archive.Zip.Internal.Type
+  exposed-modules:
+    Codec.Archive.Zip
+    Codec.Archive.Zip.CP437
+    Codec.Archive.Zip.Internal
+    Codec.Archive.Zip.Internal.Type
+    Codec.Archive.Zip.Unix
 
-    default-language: GHC2021
-    build-depends:
-        base >=4.15 && <5,
-        bytestring >=0.9 && <0.13,
-        case-insensitive >=1.2.0.2 && <1.3,
-        cereal >=0.3 && <0.6,
-        conduit >=1.3 && <1.4,
-        conduit-extra >=1.3 && <1.4,
-        containers >=0.5 && <0.9,
-        digest <0.1,
-        directory >=1.2.2 && <1.4,
-        dlist >=0.8 && <2,
-        exceptions >=0.6 && <0.11,
-        filepath >=1.2 && <1.6,
-        monad-control >=1.0 && <1.1,
-        mtl >=2 && <3,
-        resourcet >=1.2 && <1.4,
-        text >=0.2 && <2.2,
-        time >=1.4 && <1.16,
-        transformers >=0.4 && <0.7,
-        transformers-base
+  default-language: GHC2021
+  build-depends:
+    base >=4.15 && <5,
+    bytestring >=0.9 && <0.13,
+    case-insensitive >=1.2.0.2 && <1.3,
+    cereal >=0.3 && <0.6,
+    conduit >=1.3 && <1.4,
+    conduit-extra >=1.3 && <1.4,
+    containers >=0.5 && <0.9,
+    digest <0.1,
+    directory >=1.2.2 && <1.4,
+    dlist >=0.8 && <2,
+    exceptions >=0.6 && <0.11,
+    filepath >=1.2 && <1.6,
+    monad-control >=1.0 && <1.1,
+    mtl >=2 && <3,
+    resourcet >=1.2 && <1.4,
+    text >=0.2 && <2.2,
+    time >=1.4 && <1.16,
+    transformers >=0.4 && <0.7,
+    transformers-base,
 
-    if !flag(disable-bzip2)
-        build-depends: bzlib-conduit >=0.3 && <0.4
+  if !flag(disable-bzip2)
+    build-depends: bzlib-conduit >=0.3 && <0.4
 
-    if !flag(disable-zstd)
-        build-depends: conduit-zstd >=0.0.2 && <0.1
+  if !flag(disable-zstd)
+    build-depends: conduit-zstd >=0.0.2 && <0.1
 
-    if flag(dev)
-        cpp-options: -DHASKELL_ZIP_DEV_MODE
-        ghc-options:
-            -Wall -Werror -Wredundant-constraints -Wpartial-fields
-            -Wunused-packages -haddock -Winvalid-haddock
+  if flag(dev)
+    cpp-options: -DHASKELL_ZIP_DEV_MODE
+    ghc-options:
+      -Wall
+      -Werror
+      -Wredundant-constraints
+      -Wpartial-fields
+      -Wunused-packages
+      -haddock
+      -Winvalid-haddock
+  else
+    ghc-options:
+      -O2
+      -Wall
 
-    else
-        ghc-options: -O2 -Wall
+  if !flag(disable-bzip2)
+    cpp-options: -DENABLE_BZIP2
 
-    if !flag(disable-bzip2)
-        cpp-options: -DENABLE_BZIP2
+  if !flag(disable-zstd)
+    cpp-options: -DENABLE_ZSTD
 
-    if !flag(disable-zstd)
-        cpp-options: -DENABLE_ZSTD
-
-    if os(windows)
-        cpp-options: -DZIP_OS=0
-
-    else
-        cpp-options:   -DZIP_OS=3
-        build-depends: unix <2.9
+  if os(windows)
+    cpp-options: -DZIP_OS=0
+  else
+    cpp-options: -DZIP_OS=3
+    build-depends: unix <2.9
 
 executable haskell-zip-app
-    main-is:          Main.hs
-    hs-source-dirs:   bench-app
-    default-language: GHC2021
-    build-depends:
-        base >=4.15 && <5,
-        filepath >=1.2 && <1.6,
-        zip
+  main-is: Main.hs
+  hs-source-dirs: bench-app
+  default-language: GHC2021
+  build-depends:
+    base >=4.15 && <5,
+    filepath >=1.2 && <1.6,
+    zip,
 
-    if flag(dev)
-        ghc-options:
-            -Wall -Werror -Wredundant-constraints -Wpartial-fields
-            -Wunused-packages -haddock -Winvalid-haddock
-
-    else
-        ghc-options: -O2 -Wall
+  if flag(dev)
+    ghc-options:
+      -Wall
+      -Werror
+      -Wredundant-constraints
+      -Wpartial-fields
+      -Wunused-packages
+      -haddock
+      -Winvalid-haddock
+  else
+    ghc-options:
+      -O2
+      -Wall
 
 test-suite tests
-    type:             exitcode-stdio-1.0
-    main-is:          Main.hs
-    hs-source-dirs:   tests
-    default-language: GHC2021
-    build-depends:
-        base >=4.15 && <5,
-        QuickCheck >=2.4 && <3,
-        bytestring >=0.9 && <0.13,
-        conduit >=1.3 && <1.4,
-        containers >=0.5 && <0.9,
-        directory >=1.2.2 && <1.4,
-        dlist >=0.8 && <2,
-        filepath >=1.2 && <1.6,
-        hspec >=2 && <3,
-        temporary >=1.1 && <1.4,
-        text >=0.2 && <2.2,
-        time >=1.4 && <1.16,
-        zip
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  hs-source-dirs: tests
+  default-language: GHC2021
+  build-depends:
+    base >=4.15 && <5,
+    bytestring >=0.9 && <0.13,
+    conduit >=1.3 && <1.4,
+    containers >=0.5 && <0.9,
+    directory >=1.2.2 && <1.4,
+    dlist >=0.8 && <2,
+    filepath >=1.2 && <1.6,
+    hspec >=2 && <3,
+    QuickCheck >=2.4 && <3,
+    temporary >=1.1 && <1.4,
+    text >=0.2 && <2.2,
+    time >=1.4 && <1.16,
+    zip,
 
-    if flag(dev)
-        cpp-options: -DHASKELL_ZIP_DEV_MODE
-        ghc-options:
-            -Wall -Werror -Wredundant-constraints -Wpartial-fields
-            -Wunused-packages -haddock -Winvalid-haddock
+  if flag(dev)
+    cpp-options: -DHASKELL_ZIP_DEV_MODE
+    ghc-options:
+      -Wall
+      -Werror
+      -Wredundant-constraints
+      -Wpartial-fields
+      -Wunused-packages
+      -haddock
+      -Winvalid-haddock
+  else
+    ghc-options:
+      -O2
+      -Wall
 
-    else
-        ghc-options: -O2 -Wall
+  if !flag(disable-bzip2)
+    cpp-options: -DENABLE_BZIP2
 
-    if !flag(disable-bzip2)
-        cpp-options: -DENABLE_BZIP2
-
-    if !flag(disable-zstd)
-        cpp-options: -DENABLE_ZSTD
+  if !flag(disable-zstd)
+    cpp-options: -DENABLE_ZSTD
