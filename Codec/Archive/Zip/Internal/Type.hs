@@ -35,6 +35,7 @@ import Control.Exception (Exception)
 import Control.Monad.Catch (MonadThrow (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Char (toUpper)
 import Data.Data (Data)
 import Data.Function (on)
 import Data.List (intercalate)
@@ -102,29 +103,85 @@ instance Show EntrySelector where
 -- This function can throw an 'EntrySelectorException'.
 mkEntrySelector :: MonadThrow m => FilePath -> m EntrySelector
 mkEntrySelector path =
-  let f x =
-        case filter (not . FP.isPathSeparator) x of
-          [] -> Nothing
-          xs -> Just xs
-      giveup = throwM (InvalidEntrySelector path)
-   in case mapMaybe f (FP.splitPath path) of
-        [] -> giveup
-        pieces ->
-          let selector =
-                EntrySelector
-                  { esName = T.pack (intercalate "/" pieces),
-                    esFolded =
-                      T.toCaseFold (T.pack (intercalate "\0" pieces))
-                  }
-              binLength = B.length . T.encodeUtf8 . getEntryName
-           in if Posix.isValid path
-                && Windows.isValid path
-                && not (FP.isAbsolute path || FP.hasTrailingPathSeparator path)
-                && ("." `notElem` pieces)
-                && (".." `notElem` pieces)
-                && binLength selector <= 0xffff
-                then return selector
-                else giveup
+  maybe (throwM (InvalidEntrySelector path)) return $
+    if isSimplePath name
+      then simpleEntrySelector name
+      else generalEntrySelector path
+  where
+    name = T.pack path
+
+-- | Check whether a path is non-empty, neither starts nor ends with a
+-- slash, and contains no backslashes and no characters that are invalid on
+-- Windows. For such paths 'simpleEntrySelector' is equivalent to
+-- 'generalEntrySelector'.
+isSimplePath :: Text -> Bool
+isSimplePath name =
+  case (T.uncons name, T.unsnoc name) of
+    (Just (h, _), Just (_, l)) ->
+      h /= '/' && l /= '/' && T.all isSimple name
+    _ -> False
+  where
+    isSimple c = c >= ' ' && c `notElem` "\\:*?<>|\""
+
+-- | Create an 'EntrySelector' from a path that satisfies 'isSimplePath'.
+simpleEntrySelector :: Text -> Maybe EntrySelector
+simpleEntrySelector name =
+  if all isValidPiece pieces && B.length (T.encodeUtf8 name') <= 0xffff
+    then
+      Just $!
+        EntrySelector
+          { esName = name',
+            esFolded =
+              T.toCaseFold (T.intercalate (T.singleton '\0') pieces)
+          }
+    else Nothing
+  where
+    pieces = filter (not . T.null) (T.split (== '/') name)
+    name' = T.intercalate (T.singleton '/') pieces
+    isValidPiece piece =
+      piece /= T.pack "." && piece /= T.pack ".." && not (isReserved piece)
+
+-- | Check whether a path piece without separators and characters that are
+-- invalid on Windows is a reserved device name on Windows.
+--
+-- NOTE This mirrors 'System.FilePath.Windows.isValid', which is identical
+-- in all versions of filepath from 1.4.100.0 to 1.5.5.0.
+isReserved :: Text -> Bool
+isReserved piece =
+  T.compareLength base 6 /= GT && T.map toUpper base `elem` reservedNames
+  where
+    base = T.dropWhileEnd (== ' ') (T.takeWhile (/= '.') piece)
+    reservedNames =
+      T.pack
+        <$> ["CON", "PRN", "AUX", "NUL", "CLOCK$"]
+          ++ [p ++ [n] | p <- ["COM", "LPT"], n <- ['1' .. '9']]
+
+-- | Create an 'EntrySelector' from an arbitrary path.
+generalEntrySelector :: FilePath -> Maybe EntrySelector
+generalEntrySelector path =
+  case mapMaybe f (FP.splitPath path) of
+    [] -> Nothing
+    pieces ->
+      let selector =
+            EntrySelector
+              { esName = T.pack (intercalate "/" pieces),
+                esFolded =
+                  T.toCaseFold (T.pack (intercalate "\0" pieces))
+              }
+          binLength = B.length . T.encodeUtf8 . getEntryName
+       in if Posix.isValid path
+            && Windows.isValid path
+            && not (FP.isAbsolute path || FP.hasTrailingPathSeparator path)
+            && ("." `notElem` pieces)
+            && (".." `notElem` pieces)
+            && binLength selector <= 0xffff
+            then Just selector
+            else Nothing
+  where
+    f x =
+      case filter (not . FP.isPathSeparator) x of
+        [] -> Nothing
+        xs -> Just xs
 
 -- | Restore a relative path from 'EntrySelector'. Every 'EntrySelector'
 -- corresponds to a 'FilePath'.

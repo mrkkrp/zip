@@ -19,7 +19,7 @@ import Data.DList qualified as DList
 import Data.List (intercalate)
 import Data.Map (Map, (!))
 import Data.Map.Strict qualified as M
-import Data.Maybe (fromJust)
+import Data.Maybe (fromJust, mapMaybe)
 import Data.Ord (comparing)
 import Data.Set qualified as E
 import Data.Text (Text)
@@ -32,10 +32,13 @@ import Numeric.Natural
 import System.Directory
 import System.FilePath ((</>))
 import System.FilePath qualified as FP
+import System.FilePath.Posix qualified as Posix
+import System.FilePath.Windows qualified as Windows
 import System.IO
 import System.IO.Error (isDoesNotExistError)
 import System.IO.Temp
 import Test.Hspec
+import Test.Hspec.QuickCheck (modifyMaxSuccess)
 import Test.QuickCheck hiding ((.&.))
 
 import Codec.Archive.Zip
@@ -265,6 +268,12 @@ getEntryNameSpec =
 
 entrySelectorSpec :: Spec
 entrySelectorSpec = do
+  context "when an entry selector is created" $
+    modifyMaxSuccess (const 10000) $
+      it "agrees with the reference implementation" . property $
+        forAll pathGen $ \path ->
+          getEntryName <$> mkEntrySelector path
+            `shouldBe` referenceEntryName path
   context "when entry selectors differ only in case" $
     it "they are equal" $ do
       s <- mkEntrySelector "Foo/Bar.txt"
@@ -280,6 +289,68 @@ entrySelectorSpec = do
       maybe selectorGen return (mkEntrySelector (intercalate "/" pieces))
     foldedPieces =
       fmap (T.toCaseFold . T.pack) . FP.splitDirectories . unEntrySelector
+    pathGen = concat <$> resize 6 (listOf1 (elements pathTokens))
+    pathTokens =
+      [ "a",
+        "Bc",
+        "x.y.z",
+        "con",
+        "CON",
+        "Nul ",
+        "aux.txt",
+        "com1",
+        "LPT9",
+        "clock$",
+        "prn .x",
+        "COM0",
+        "lpt10",
+        ".",
+        "..",
+        "...",
+        " ",
+        "/",
+        "//",
+        "\\",
+        "\\\\",
+        ":",
+        "c:",
+        "C:\\",
+        "?",
+        "*",
+        "<",
+        ">",
+        "|",
+        "\"",
+        "\0",
+        "\t",
+        "\DEL",
+        "\233",
+        "\305",
+        "\55296",
+        "\65533"
+      ]
+
+-- | The original implementation of 'mkEntrySelector', which defines what
+-- paths are valid and how they are named.
+referenceEntryName :: FilePath -> Maybe Text
+referenceEntryName path =
+  case mapMaybe f (FP.splitPath path) of
+    [] -> Nothing
+    pieces ->
+      let name = T.pack (intercalate "/" pieces)
+       in if Posix.isValid path
+            && Windows.isValid path
+            && not (FP.isAbsolute path || FP.hasTrailingPathSeparator path)
+            && ("." `notElem` pieces)
+            && (".." `notElem` pieces)
+            && B.length (T.encodeUtf8 name) <= 0xffff
+            then Just name
+            else Nothing
+  where
+    f x =
+      case filter (not . FP.isPathSeparator) x of
+        [] -> Nothing
+        xs -> Just xs
 
 decodeCP437Spec :: Spec
 decodeCP437Spec = do

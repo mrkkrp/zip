@@ -57,6 +57,12 @@
   at 61 MB of live data instead of 336 MB. The lower bound of `filepath` is
   now 1.4.100. [PR 154](https://github.com/mrkkrp/zip/pull/154).
 
+* Make `mkEntrySelector` faster for paths that consist of ordinary
+  characters and forward slashes, which also speeds up scanning of
+  archives. For instance, scanning an archive with 54546 entries now takes
+  0.3 seconds instead of 0.55. [PR
+  155](https://github.com/mrkkrp/zip/pull/155).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
