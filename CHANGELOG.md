@@ -34,6 +34,12 @@
   `Codec.Archive.Zip.Internal`. [PR
   150](https://github.com/mrkkrp/zip/pull/150).
 
+* Store entry selectors as `Text` instead of lists of case-insensitive
+  `String`s, which reduces memory use and speeds up all operations on
+  archives with many entries. For instance, scanning an archive with 54546
+  entries now takes half the time and memory. The `case-insensitive`
+  dependency is dropped. [PR 151](https://github.com/mrkkrp/zip/pull/151).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
