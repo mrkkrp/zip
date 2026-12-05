@@ -17,6 +17,23 @@
   was quadratic, e.g. it took 46 seconds for an entry of 256 MB. [PR
   149](https://github.com/mrkkrp/zip/pull/149).
 
+* Make adding, renaming, and deleting entries in an existing archive take
+  logarithmic time in the number of its entries per action. Previously, it
+  was linear, e.g. renaming 4000 entries in an archive with 54546 entries
+  took 158 seconds instead of 4. [PR
+  150](https://github.com/mrkkrp/zip/pull/150).
+
+* Fix copying an entry to several entries, copying an entry within the
+  same archive, copying or renaming an entry onto an existing entry, and
+  deleting a renamed entry. Previously, these actions could lose entries or
+  have no effect. [PR 150](https://github.com/mrkkrp/zip/pull/150).
+
+* The `paCopyEntry` field of `ProducingActions` is now keyed by the name of
+  the entry to produce, and the `Map` that `copyEntries` takes now maps
+  names in the new archive to original names. Both live in
+  `Codec.Archive.Zip.Internal`. [PR
+  150](https://github.com/mrkkrp/zip/pull/150).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue

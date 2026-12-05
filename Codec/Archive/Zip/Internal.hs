@@ -108,9 +108,9 @@ data PendingAction
     SetExternalFileAttributes Word32 EntrySelector
 
 -- | A collection of maps describing how to produce entries in the resulting
--- archive.
+-- archive, keyed by the names of the entries to produce.
 data ProducingActions = ProducingActions
-  { paCopyEntry :: Map FilePath (Map EntrySelector EntrySelector),
+  { paCopyEntry :: Map EntrySelector (FilePath, EntrySelector),
     paSinkEntry ::
       Map EntrySelector (EntryOrigin, ConduitT () ByteString (ResourceT IO) ())
   }
@@ -285,13 +285,20 @@ commit path ArchiveDescription{..} entries xs =
         -- NOTE Forcing the comment here prevents it from retaining 'xs'
         -- and thus sources of entries while they are being consumed.
         !comment = predictComment adComment xs
+        copyingBySource =
+          M.foldrWithKey
+            ( \s (srcPath, s') ->
+                M.insertWith M.union srcPath (M.singleton s s')
+            )
+            M.empty
+            copying
     copiedCD <-
       M.unions
         <$> M.traverseWithKey
           ( \srcPath m ->
               copyEntries h srcPath m editing
           )
-          copying
+          copyingBySource
     sunkCD <-
       M.traverseWithKey
         ( \selector (origin, source) ->
@@ -368,7 +375,7 @@ optimize =
       SinkEntry m src s ->
         ( pa
             { paSinkEntry = M.insert s (GenericOrigin, src) (paSinkEntry pa),
-              paCopyEntry = M.map (M.filter (/= s)) (paCopyEntry pa)
+              paCopyEntry = M.delete s (paCopyEntry pa)
             },
           (clearEditingFor s ea)
             { eaCompression = M.insert s m (eaCompression ea)
@@ -377,7 +384,7 @@ optimize =
       StrictEntry m bs s ->
         ( pa
             { paSinkEntry = M.insert s (origin, C.yield bs) (paSinkEntry pa),
-              paCopyEntry = M.map (M.filter (/= s)) (paCopyEntry pa)
+              paCopyEntry = M.delete s (paCopyEntry pa)
             },
           (clearEditingFor s ea)
             { eaCompression = M.insert s m (eaCompression ea)
@@ -388,15 +395,12 @@ optimize =
       CopyEntry path os ns ->
         ( pa
             { paSinkEntry = M.delete ns (paSinkEntry pa),
-              paCopyEntry = M.alter (ef os ns) path (paCopyEntry pa)
+              paCopyEntry = M.insert ns (path, os) (paCopyEntry pa)
             },
           clearEditingFor ns ea
         )
       RenameEntry os ns ->
-        ( pa
-            { paCopyEntry = M.map (M.map $ re os ns) (paCopyEntry pa),
-              paSinkEntry = renameKey os ns (paSinkEntry pa)
-            },
+        ( renameProducing os ns pa,
           ea
             { eaCompression = renameKey os ns (eaCompression ea),
               eaEntryComment = renameKey os ns (eaEntryComment ea),
@@ -409,7 +413,7 @@ optimize =
       DeleteEntry s ->
         ( pa
             { paSinkEntry = M.delete s (paSinkEntry pa),
-              paCopyEntry = M.map (M.delete s) (paCopyEntry pa)
+              paCopyEntry = M.delete s (paCopyEntry pa)
             },
           clearEditingFor s ea
         )
@@ -450,6 +454,18 @@ optimize =
           ea{eaExtFileAttr = M.insert s b (eaExtFileAttr ea)}
         )
       _ -> (pa, ea)
+    renameProducing os ns pa
+      | M.member os (paCopyEntry pa) =
+          ProducingActions
+            { paCopyEntry = renameKey os ns (paCopyEntry pa),
+              paSinkEntry = M.delete ns (paSinkEntry pa)
+            }
+      | M.member os (paSinkEntry pa) =
+          ProducingActions
+            { paCopyEntry = M.delete ns (paCopyEntry pa),
+              paSinkEntry = renameKey os ns (paSinkEntry pa)
+            }
+      | otherwise = pa
     clearEditingFor s ea =
       ea
         { eaCompression = M.delete s (eaCompression ea),
@@ -460,7 +476,6 @@ optimize =
           eaDeleteField = M.delete s (eaDeleteField ea),
           eaExtFileAttr = M.delete s (eaExtFileAttr ea)
         }
-    re o n x = if x == o then n else x
     ef k v (Just m) = Just (M.insert k v m)
     ef k v Nothing = Just (M.singleton k v)
     er k (Just m) =
@@ -476,7 +491,7 @@ copyEntries ::
   Handle ->
   -- | Path to the file to copy the entries from
   FilePath ->
-  -- | 'Map' from original name to name to use in new archive
+  -- | 'Map' from name to use in the new archive to original name
   Map EntrySelector EntrySelector ->
   -- | Additional info that can influence result
   EditingActions ->
@@ -484,18 +499,15 @@ copyEntries ::
   IO (Map EntrySelector EntryDescription)
 copyEntries h path names editing = do
   entries <- snd <$> scanArchive path
-  M.foldlWithKey
-    ( \acc oldName newName ->
+  M.traverseWithKey
+    ( \newName oldName ->
         case M.lookup oldName entries of
           Nothing -> throwM (EntryDoesNotExist path oldName)
           Just oldDesc ->
-            M.insert newName
-              <$> sinkEntry h newName (Borrowed oldDesc) src editing
-              <*> acc
+            sinkEntry h newName (Borrowed oldDesc) src editing
             where
               src = sourceEntry path oldDesc False
     )
-    mempty
     names
 
 -- | Sink an entry from the given stream into the file associated with the
