@@ -112,6 +112,13 @@ instance Arbitrary UTCTime where
       <$> (ModifiedJulianDay <$> choose (44239, 90989))
       <*> (secondsToDiffTime <$> choose (0, 86399))
 
+-- | Generate a 'UTCTime' that is representable by a 32-bit @time_t@.
+timeT32Gen :: Gen UTCTime
+timeT32Gen =
+  UTCTime
+    <$> (ModifiedJulianDay <$> choose (44239, 65441))
+    <*> (secondsToDiffTime <$> choose (0, 86399))
+
 newtype RelPath = RelPath FilePath
 
 instance Show RelPath where
@@ -427,7 +434,7 @@ loadEntrySpec :: SpecWith FilePath
 loadEntrySpec =
   context "when an entry is loaded" $
     it "is there" $ \path ->
-      property $ \m b s t -> do
+      property $ \m b s -> forAll timeT32Gen $ \t -> do
         let vpath = deriveVacant path
         B.writeFile vpath b
         setModificationTime vpath t

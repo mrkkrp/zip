@@ -4,6 +4,9 @@
   `sinkEntry` to be retained while they were being consumed. [Issue
   135](https://github.com/mrkkrp/zip/issues/135).
 
+* Fix a test failure on platforms with 32-bit `time_t`. [Issue
+  124](https://github.com/mrkkrp/zip/issues/124).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
