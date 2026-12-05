@@ -170,6 +170,7 @@ import Data.Word (Word16, Word32)
 import System.Directory
 import System.FilePath ((</>))
 import System.FilePath qualified as FP
+import System.IO (IOMode (..), withBinaryFile)
 import System.IO.Error (isDoesNotExistError)
 import System.OsPath qualified as OsPath
 
@@ -177,6 +178,7 @@ import Codec.Archive.Zip.Internal qualified as I
 import Codec.Archive.Zip.Internal.Type
 
 #ifndef mingw32_HOST_OS
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import System.Posix qualified as Unix
 
 import Codec.Archive.Zip.Unix qualified as Unix
@@ -404,14 +406,19 @@ checkEntry s = do
 -- created if it does not exist.
 unpackInto :: FilePath -> ZipArchive ()
 unpackInto dir' = do
-  selectors <- M.keysSet <$> getEntries
-  unless (null selectors) $ do
-    dir <- liftIO (makeAbsolute dir')
-    liftIO (createDirectoryIfMissing True dir)
-    forM_ selectors $ \s -> do
-      let path = dir </> unEntrySelector s
-      liftIO (createDirectoryIfMissing True (FP.takeDirectory path))
-      saveEntry s path
+  entries <- getEntries
+  unless (null entries) $ do
+    file <- getFilePath
+    liftIO $ do
+      dir <- makeAbsolute dir'
+      createDirectoryIfMissing True dir
+      withBinaryFile file ReadMode $ \h ->
+        forM_ (M.toList entries) $ \(s, desc) -> do
+          let path = dir </> unEntrySelector s
+          createDirectoryIfMissing True (FP.takeDirectory path)
+          C.runConduitRes $
+            I.sourceEntryFromHandle file h desc True .| CB.sinkFile path
+          setModificationTime path (edModTime desc)
 
 -- | Get the archive comment.
 getArchiveComment :: ZipArchive (Maybe Text)
@@ -459,15 +466,19 @@ loadEntry t s path = do
   -- NOTE The path is kept as an 'OsPath' and the values derived from the
   -- file status are forced, so that the pending actions do not retain a
   -- 'String' and a file status buffer per file until they are committed.
-  apath <- liftIO (canonicalizePath path >>= OsPath.encodeFS)
+  apath <- liftIO (makeAbsolute path >>= OsPath.encodeFS)
+#ifdef mingw32_HOST_OS
   modTime <- liftIO (getModificationTime path)
+#else
+  status <- liftIO (Unix.getFileStatus path)
+  let modTime = posixSecondsToUTCTime (Unix.modificationTimeHiRes status)
+#endif
   let !_ = utctDay modTime
       !_ = utctDayTime modTime
       src = liftIO (OsPath.decodeFS apath) >>= CB.sourceFile
   addPending (I.SinkEntry t src s)
   addPending (I.SetModTime modTime s)
 #ifndef mingw32_HOST_OS
-  status <- liftIO $ Unix.getFileStatus path
   let !attrs = Unix.fromFileMode (Unix.fileMode status)
   setExternalFileAttrs attrs s
 #endif
@@ -717,10 +728,10 @@ listDirRecur path = DList.toList <$> go ""
           let fullx = cdir </> x
               adir' = adir </> x
           isFile <- doesFileExist fullx
-          isDir <- doesDirectoryExist fullx
           if isFile
             then return (DList.singleton adir')
-            else
+            else do
+              isDir <- doesDirectoryExist fullx
               if isDir
                 then go adir'
                 else return mempty
