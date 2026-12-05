@@ -282,7 +282,9 @@ commit path ArchiveDescription{..} entries xs =
   withNewFile path $ \h -> do
     let (ProducingActions copying sinking, editing) =
           optimize (toRecreatingActions path entries >< xs)
-        comment = predictComment adComment xs
+        -- NOTE Forcing the comment here prevents it from retaining 'xs'
+        -- and thus sources of entries while they are being consumed.
+        !comment = predictComment adComment xs
     copiedCD <-
       M.unions
         <$> M.traverseWithKey
