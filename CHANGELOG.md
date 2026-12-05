@@ -1,4 +1,4 @@
-## Unreleased
+## Zip 2.3.0
 
 * Fix a space leak in `commit` that caused sources of entries added via
   `sinkEntry` to be retained while they were being consumed. [Issue
