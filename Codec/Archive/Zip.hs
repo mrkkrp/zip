@@ -336,7 +336,7 @@ getEntry ::
   EntrySelector ->
   -- | Contents of the entry
   ZipArchive ByteString
-getEntry s = sourceEntry s (CL.foldMap id)
+getEntry s = sourceEntry s (mconcat <$> CL.consume)
 
 -- | Get an entry source.
 --
