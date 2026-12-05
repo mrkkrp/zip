@@ -146,10 +146,11 @@ module Codec.Archive.Zip
   )
 where
 
-import Conduit (PrimMonad)
+import Conduit (PrimMonad (..))
 import Control.Monad
 import Control.Monad.Base (MonadBase (..))
 import Control.Monad.Catch
+import Control.Monad.ST (RealWorld)
 import Control.Monad.State.Strict
 import Control.Monad.Trans.Control (MonadBaseControl (..))
 import Control.Monad.Trans.Resource (MonadResource, ResourceT)
@@ -203,6 +204,11 @@ newtype ZipArchive a = ZipArchive
       MonadCatch,
       MonadMask
     )
+
+-- | @since 2.3.0
+instance PrimMonad ZipArchive where
+  type PrimState ZipArchive = RealWorld
+  primitive = liftIO . primitive
 
 -- | @since 0.2.0
 instance MonadBase IO ZipArchive where

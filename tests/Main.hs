@@ -21,6 +21,7 @@ import Data.Map (Map, (!))
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromJust)
 import Data.Ord (comparing)
+import Data.Primitive.MutVar
 import Data.Set qualified as E
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -62,6 +63,7 @@ main = hspec $ do
   describe "fromFileMode" fromFileModeSpec
   around withSandbox $ do
     describe "createArchive" createArchiveSpec
+    describe "ZipArchive" zipArchiveSpec
     describe "withArchive" withArchiveSpec
     describe "archive comment" archiveCommentSpec
     describe "getEntryDesc" getEntryDescSpec
@@ -306,6 +308,16 @@ fromFileModeSpec =
 
 ----------------------------------------------------------------------------
 -- Primitive editing/querying actions
+
+zipArchiveSpec :: SpecWith FilePath
+zipArchiveSpec =
+  context "when primitive operations are performed" $
+    it "they work" $ \path -> do
+      n <- createArchive path $ do
+        var <- newMutVar (0 :: Int)
+        forM_ [1 .. 10] $ \i -> modifyMutVar' var (+ i)
+        readMutVar var
+      n `shouldBe` 55
 
 createArchiveSpec :: SpecWith FilePath
 createArchiveSpec = do

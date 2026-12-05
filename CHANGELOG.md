@@ -70,6 +70,9 @@
   4.6, and changing its comment 1.5 seconds instead of 2.1. [PR
   157](https://github.com/mrkkrp/zip/pull/157).
 
+* Add a `PrimMonad` instance for `ZipArchive`. [Issue
+  79](https://github.com/mrkkrp/zip/issues/79).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
