@@ -449,7 +449,7 @@ loadEntrySpec =
         modTime `shouldSatisfy` isCloseTo t
 
 copyEntrySpec :: SpecWith FilePath
-copyEntrySpec =
+copyEntrySpec = do
   context "when entry is copied from another archive" $ do
     it "is there" $ \path ->
       property $ \m b s -> do
@@ -469,6 +469,32 @@ copyEntrySpec =
           createArchive path $ copyEntry vpath s s
           bytes <- B.drop (30 + rawSelectorLength s) <$> B.readFile path
           bytes `shouldSatisfy` B.isPrefixOf b
+  context "when entry is copied to several entries" $
+    it "all of them are there" $ \path -> do
+      let vpath = deriveVacant path
+      [a, b, c] <- mapM mkEntrySelector ["a", "b", "c"]
+      createArchive vpath (addEntry Store "foo" a)
+      createArchive path $ do
+        copyEntry vpath a b
+        copyEntry vpath a c
+      withArchive path entryContents
+        `shouldReturn` M.fromList [(b, "foo"), (c, "foo")]
+  context "when entry is copied over an existing entry" $
+    it "replaces it" $ \path -> do
+      let vpath = deriveVacant path
+      [a, b] <- mapM mkEntrySelector ["a", "b"]
+      createArchive vpath (addEntry Store "foo" a)
+      createArchive path (addEntry Store "bar" b)
+      withArchive path (copyEntry vpath a b)
+      withArchive path entryContents
+        `shouldReturn` M.fromList [(b, "foo")]
+  context "when entry is copied within the same archive" $
+    it "keeps the original entry" $ \path -> do
+      [a, b] <- mapM mkEntrySelector ["a", "b"]
+      createArchive path (addEntry Store "foo" a)
+      withArchive path (copyEntry path a b)
+      withArchive path entryContents
+        `shouldReturn` M.fromList [(a, "foo"), (b, "foo")]
 
 checkEntrySpec :: SpecWith FilePath
 checkEntrySpec = do
@@ -705,6 +731,18 @@ renameEntrySpec = do
           commit
           (! s') <$> getEntries
         desc' `shouldSatisfy` softEq desc
+  context "when renaming onto an existing entry" $
+    it "replaces it" $ \path -> do
+      [a, b, c] <- mapM mkEntrySelector ["a", "b", "c"]
+      createArchive path $ do
+        addEntry Store "foo" a
+        addEntry Store "bar" b
+      withArchive path $ do
+        renameEntry a b
+        addEntry Store "baz" c
+        renameEntry c a
+      withArchive path entryContents
+        `shouldReturn` M.fromList [(a, "baz"), (b, "foo")]
 
 deleteEntrySpec :: SpecWith FilePath
 deleteEntrySpec = do
@@ -727,6 +765,17 @@ deleteEntrySpec = do
           commit
           doesEntryExist s
         member `shouldBe` False
+  context "when deleting renamed entry" $
+    it "gets deleted" $ \path -> do
+      [a, b, c] <- mapM mkEntrySelector ["a", "b", "c"]
+      createArchive path $ do
+        addEntry Store "foo" a
+        addEntry Store "bar" b
+      withArchive path $ do
+        renameEntry a c
+        deleteEntry c
+      withArchive path entryContents
+        `shouldReturn` M.fromList [(b, "bar")]
 
 forEntriesSpec :: SpecWith FilePath
 forEntriesSpec =
@@ -872,6 +921,10 @@ checkEntry' s = do
 -- collide with it.
 deriveVacant :: FilePath -> FilePath
 deriveVacant = (</> "bar") . FP.takeDirectory
+
+-- | Get the contents of all entries in the archive.
+entryContents :: ZipArchive (Map EntrySelector ByteString)
+entryContents = getEntries >>= M.traverseWithKey (\s _ -> getEntry s)
 
 -- | Compare times forgiving a minor difference.
 isCloseTo :: UTCTime -> UTCTime -> Bool
