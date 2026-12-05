@@ -560,7 +560,9 @@ deleteEntryComment :: EntrySelector -> ZipArchive ()
 deleteEntryComment s = addPending (I.DeleteEntryComment s)
 
 -- | Set the last modification date\/time. The specified entry may be
--- missing, in that case the action has no effect.
+-- missing, in that case the action has no effect. Times outside of the
+-- range representable in the MS-DOS format, from 1980-01-01 to 2107-12-31,
+-- are clamped.
 setModTime ::
   -- | New modification time
   UTCTime ->
