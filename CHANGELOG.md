@@ -13,6 +13,10 @@
   modified on 2098-01-01. [PR
   148](https://github.com/mrkkrp/zip/pull/148).
 
+* Make `getEntry` take time linear in the size of the entry. Previously, it
+  was quadratic, e.g. it took 46 seconds for an entry of 256 MB. [PR
+  149](https://github.com/mrkkrp/zip/pull/149).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
