@@ -20,6 +20,7 @@ import Control.Applicative (many, (<|>))
 import Control.Exception (bracketOnError, catchJust)
 import Control.Monad
 import Control.Monad.Catch (MonadThrow (..))
+import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Maybe
 import Control.Monad.Trans.Resource (MonadResource, ResourceT)
 import Data.Bits
@@ -236,28 +237,38 @@ sourceEntry ::
   Bool ->
   -- | Source of uncompressed data
   ConduitT () ByteString m ()
-sourceEntry path (EntryDescription{..}) d =
+sourceEntry path desc d =
   -- We cannot simply use CB.sourceIOHandle
   -- because that closes the archive only when its end is reached.
   -- See <https://github.com/mrkkrp/zip/issues/142>.
   -- The following implementation closes file handles promptly.
-  C.bracketP
-    ( do
-        h <- openBinaryFile path ReadMode
-        hSeek h AbsoluteSeek (fromIntegral edOffset)
-        localHeader <- B.hGet h 30
-        case runGet getLocalHeaderGap localHeader of
-          Left msg -> throwM (ParsingFailed path msg)
-          Right gap -> do
-            hSeek h RelativeSeek gap
-            return h
-    )
-    hClose
-    ( \h ->
-        CB.sourceHandle h
-          .| CB.isolate (fromIntegral edCompressedSize)
-          .| decompress
-    )
+  C.bracketP (openBinaryFile path ReadMode) hClose $ \h ->
+    sourceEntryFromHandle path h desc d
+
+-- | Like 'sourceEntry', but read the entry using an already opened 'Handle'
+-- of the archive.
+sourceEntryFromHandle ::
+  (PrimMonad m, MonadThrow m, MonadResource m) =>
+  -- | Path to archive that contains the entry
+  FilePath ->
+  -- | Opened 'Handle' of the archive
+  Handle ->
+  -- | Information needed to extract entry of interest
+  EntryDescription ->
+  -- | Should we stream uncompressed data?
+  Bool ->
+  -- | Source of uncompressed data
+  ConduitT () ByteString m ()
+sourceEntryFromHandle path h EntryDescription{..} d = do
+  liftIO $ do
+    hSeek h AbsoluteSeek (fromIntegral edOffset)
+    localHeader <- B.hGet h 30
+    case runGet getLocalHeaderGap localHeader of
+      Left msg -> throwM (ParsingFailed path msg)
+      Right gap -> hSeek h RelativeSeek gap
+  CB.sourceHandle h
+    .| CB.isolate (fromIntegral edCompressedSize)
+    .| decompress
   where
     decompress =
       if d
@@ -504,16 +515,17 @@ copyEntries ::
   -- | Info to generate central directory file headers later
   IO (Map EntrySelector EntryDescription)
 copyEntries h path entries names editing =
-  M.traverseWithKey
-    ( \newName oldName ->
-        case M.lookup oldName entries of
-          Nothing -> throwM (EntryDoesNotExist path oldName)
-          Just oldDesc ->
-            sinkEntry h newName (Borrowed oldDesc) src editing
-            where
-              src = sourceEntry path oldDesc False
-    )
-    names
+  withBinaryFile path ReadMode $ \srcHandle ->
+    M.traverseWithKey
+      ( \newName oldName ->
+          case M.lookup oldName entries of
+            Nothing -> throwM (EntryDoesNotExist path oldName)
+            Just oldDesc ->
+              sinkEntry h newName (Borrowed oldDesc) src editing
+              where
+                src = sourceEntryFromHandle path srcHandle oldDesc False
+      )
+      names
 
 -- | Sink an entry from the given stream into the file associated with the
 -- given 'Handle'.

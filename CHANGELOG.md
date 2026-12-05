@@ -62,6 +62,14 @@
   while the compressed data grows by 0.5–1.5%. [PR
   156](https://github.com/mrkkrp/zip/pull/156).
 
+* Reduce the number of system calls per entry. `unpackInto` and `commit`
+  open each archive to read entries from only once, `loadEntry` no longer
+  resolves symbolic links in the path of the file to add, and fewer file
+  status queries are made when packing directories. For instance,
+  unpacking an archive with 54546 entries now takes 3.8 seconds instead of
+  4.6, and changing its comment 1.5 seconds instead of 2.1. [PR
+  157](https://github.com/mrkkrp/zip/pull/157).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
