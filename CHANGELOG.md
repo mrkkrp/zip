@@ -1,3 +1,9 @@
+## Unreleased
+
+* Fix a space leak in `commit` that caused sources of entries added via
+  `sinkEntry` to be retained while they were being consumed. [Issue
+  135](https://github.com/mrkkrp/zip/issues/135).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
