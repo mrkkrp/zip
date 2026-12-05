@@ -163,7 +163,6 @@ import Data.Map.Strict (Map, (!))
 import Data.Map.Strict qualified as M
 import Data.Sequence (Seq, (|>))
 import Data.Sequence qualified as S
-import Data.Set qualified as E
 import Data.Text (Text)
 import Data.Time.Clock (UTCTime)
 import Data.Void
@@ -408,10 +407,10 @@ unpackInto dir' = do
   unless (null selectors) $ do
     dir <- liftIO (makeAbsolute dir')
     liftIO (createDirectoryIfMissing True dir)
-    let dirs = E.map (FP.takeDirectory . (dir </>) . unEntrySelector) selectors
-    forM_ dirs (liftIO . createDirectoryIfMissing True)
-    forM_ selectors $ \s ->
-      saveEntry s (dir </> unEntrySelector s)
+    forM_ selectors $ \s -> do
+      let path = dir </> unEntrySelector s
+      liftIO (createDirectoryIfMissing True (FP.takeDirectory path))
+      saveEntry s path
 
 -- | Get the archive comment.
 getArchiveComment :: ZipArchive (Maybe Text)

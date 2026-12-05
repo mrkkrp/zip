@@ -40,6 +40,10 @@
   entries now takes half the time and memory. The `case-insensitive`
   dependency is dropped. [PR 151](https://github.com/mrkkrp/zip/pull/151).
 
+* Make `unpackInto` create directories for entries as it extracts them
+  instead of collecting all directory paths upfront, which reduces its peak
+  memory use. [Issue 80](https://github.com/mrkkrp/zip/issues/80).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
