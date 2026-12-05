@@ -35,13 +35,12 @@ import Control.Exception (Exception)
 import Control.Monad.Catch (MonadThrow (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.CaseInsensitive (CI)
-import Data.CaseInsensitive qualified as CI
 import Data.Data (Data)
-import Data.List.NonEmpty (NonEmpty)
-import Data.List.NonEmpty qualified as NE
+import Data.Function (on)
+import Data.List (intercalate)
 import Data.Map (Map)
 import Data.Maybe (mapMaybe)
+import Data.Ord (comparing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
@@ -70,11 +69,20 @@ import System.FilePath.Windows qualified as Windows
 -- inside the archive for compatibility with Unix-like operating systems (as
 -- recommended in the specification). On the other hand, it can be rendered
 -- as an ordinary relative file path in OS-specific format when needed.
-newtype EntrySelector = EntrySelector
-  { -- | Path pieces of the relative path inside the archive
-    unES :: NonEmpty (CI String)
+data EntrySelector = EntrySelector
+  { -- | Path pieces of the relative path inside the archive separated by
+    -- forward slashes
+    esName :: !Text,
+    -- | Case-folded path pieces separated by NUL, so that comparison is
+    -- lexicographic by pieces
+    esFolded :: !Text
   }
-  deriving (Eq, Ord)
+
+instance Eq EntrySelector where
+  (==) = (==) `on` esFolded
+
+instance Ord EntrySelector where
+  compare = comparing esFolded
 
 instance Show EntrySelector where
   show = show . unEntrySelector
@@ -97,18 +105,23 @@ mkEntrySelector path =
   let f x =
         case filter (not . FP.isPathSeparator) x of
           [] -> Nothing
-          xs -> Just (CI.mk xs)
+          xs -> Just xs
       giveup = throwM (InvalidEntrySelector path)
-   in case NE.nonEmpty (mapMaybe f (FP.splitPath path)) of
-        Nothing -> giveup
-        Just pieces ->
-          let selector = EntrySelector pieces
+   in case mapMaybe f (FP.splitPath path) of
+        [] -> giveup
+        pieces ->
+          let selector =
+                EntrySelector
+                  { esName = T.pack (intercalate "/" pieces),
+                    esFolded =
+                      T.toCaseFold (T.pack (intercalate "\0" pieces))
+                  }
               binLength = B.length . T.encodeUtf8 . getEntryName
            in if Posix.isValid path
                 && Windows.isValid path
                 && not (FP.isAbsolute path || FP.hasTrailingPathSeparator path)
-                && (CI.mk "." `notElem` pieces)
-                && (CI.mk ".." `notElem` pieces)
+                && ("." `notElem` pieces)
+                && (".." `notElem` pieces)
                 && binLength selector <= 0xffff
                 then return selector
                 else giveup
@@ -117,13 +130,12 @@ mkEntrySelector path =
 -- corresponds to a 'FilePath'.
 unEntrySelector :: EntrySelector -> FilePath
 unEntrySelector =
-  FP.joinPath . fmap CI.original . NE.toList . unES
+  FP.joinPath . fmap T.unpack . T.split (== '/') . esName
 
 -- | Get an entry name in the form that is suitable for writing to a file
 -- header, given an 'EntrySelector'.
 getEntryName :: EntrySelector -> Text
-getEntryName =
-  T.pack . concat . NE.toList . NE.intersperse "/" . fmap CI.original . unES
+getEntryName = esName
 
 -- | The problems you can have with an 'EntrySelector'.
 newtype EntrySelectorException

@@ -20,6 +20,7 @@ import Data.List (intercalate)
 import Data.Map (Map, (!))
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromJust)
+import Data.Ord (comparing)
 import Data.Set qualified as E
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -56,6 +57,7 @@ main = hspec $ do
   describe "mkEntrySelector" mkEntrySelectorSpec
   describe "unEntrySelector" unEntrySelectorSpec
   describe "getEntryName" getEntryNameSpec
+  describe "EntrySelector" entrySelectorSpec
   describe "decodeCP437" decodeCP437Spec
   describe "fromFileMode" fromFileModeSpec
   around withSandbox $ do
@@ -260,6 +262,24 @@ getEntryNameSpec =
   context "when entry selector exists" $
     it "has corresponding representation" . property $ \s ->
       not . T.null . getEntryName $ s
+
+entrySelectorSpec :: Spec
+entrySelectorSpec = do
+  context "when entry selectors differ only in case" $
+    it "they are equal" $ do
+      s <- mkEntrySelector "Foo/Bar.txt"
+      s' <- mkEntrySelector "foo/bAR.TXT"
+      s `shouldBe` s'
+  context "when entry selectors are compared" $
+    it "they are ordered by their case-folded path pieces" . property $
+      forAll ((,) <$> selectorGen <*> selectorGen) $ \(s, s') ->
+        compare s s' `shouldBe` comparing foldedPieces s s'
+  where
+    selectorGen = do
+      pieces <- listOf1 (listOf1 (elements "aAb -!"))
+      maybe selectorGen return (mkEntrySelector (intercalate "/" pieces))
+    foldedPieces =
+      fmap (T.toCaseFold . T.pack) . FP.splitDirectories . unEntrySelector
 
 decodeCP437Spec :: Spec
 decodeCP437Spec = do
