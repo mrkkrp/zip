@@ -57,6 +57,11 @@
   at 61 MB of live data instead of 336 MB. The lower bound of `filepath` is
   now 1.4.100. [PR 154](https://github.com/mrkkrp/zip/pull/154).
 
+* Compress `Deflate` entries at level 6, which is the default of zlib and
+  Info-ZIP, instead of level 9. Compression is now up to 2.8 times faster,
+  while the compressed data grows by 0.5–1.5%. [PR
+  156](https://github.com/mrkkrp/zip/pull/156).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
