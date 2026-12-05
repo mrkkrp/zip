@@ -44,6 +44,13 @@
   instead of collecting all directory paths upfront, which reduces its peak
   memory use. [Issue 80](https://github.com/mrkkrp/zip/issues/80).
 
+* Make `commit` reuse the entries of the archive being edited instead of
+  scanning it again, and stop retaining them while the new archive is
+  scanned. For instance, editing an archive with 54546 entries now takes
+  20% less time and 15% less peak memory. Consequently, `copyEntries` in
+  `Codec.Archive.Zip.Internal` now takes the entries of the archive to copy
+  from. [PR 153](https://github.com/mrkkrp/zip/pull/153).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
