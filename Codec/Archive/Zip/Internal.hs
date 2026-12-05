@@ -629,7 +629,7 @@ sinkData h compression = do
           dataSink
       Deflate ->
         withCompression $
-          Z.compress 9 (Z.WindowBits (-15)) .| dataSink
+          Z.compress 6 (Z.WindowBits (-15)) .| dataSink
 #ifdef ENABLE_BZIP2
       BZip2 ->
         withCompression $
