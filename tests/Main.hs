@@ -610,6 +610,18 @@ setModTimeSpec = do
             commit
             edModTime . (! s) <$> getEntries
           modTime `shouldNotSatisfy` isCloseTo time
+  context "when mod time is outside of the representable range" $
+    it "is clamped" $ \path -> do
+      s <- mkEntrySelector "foo"
+      let modTimeOf time = createArchive path $ do
+            addEntry Store "foo" s
+            setModTime time s
+            commit
+            edModTime . (! s) <$> getEntries
+      modTimeOf (UTCTime (fromGregorian 1970 1 1) 1)
+        `shouldReturn` UTCTime (fromGregorian 1980 1 1) 0
+      modTimeOf (UTCTime (fromGregorian 2110 1 1) 0)
+        `shouldReturn` UTCTime (fromGregorian 2107 12 31) 86398
 
 extraFieldSpec :: SpecWith FilePath
 extraFieldSpec = do

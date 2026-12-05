@@ -7,6 +7,12 @@
 * Fix a test failure on platforms with 32-bit `time_t`. [Issue
   124](https://github.com/mrkkrp/zip/issues/124).
 
+* Clamp modification times to the range representable in the MS-DOS
+  format, from 1980-01-01 to 2107-12-31. Previously, out-of-range years
+  wrapped around, e.g. files modified on 1970-01-01 were stored as
+  modified on 2098-01-01. [PR
+  148](https://github.com/mrkkrp/zip/pull/148).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue

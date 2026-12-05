@@ -1196,10 +1196,14 @@ decompressingPipe Zstd = throwM (UnsupportedCompressionMethod Zstd)
 crc32Sink :: ConduitT ByteString Void (ResourceT IO) Word32
 crc32Sink = CL.fold crc32Update 0
 
--- | Convert 'UTCTime' to the MS-DOS time format.
+-- | Convert 'UTCTime' to the MS-DOS time format, clamping it to the
+-- representable range from 1980-01-01 00:00:00 to 2107-12-31 23:59:58.
 toMsDosTime :: UTCTime -> MsDosTime
-toMsDosTime UTCTime{..} = MsDosTime dosDate dosTime
+toMsDosTime time = MsDosTime dosDate dosTime
   where
+    UTCTime{..} = max minTime (min maxTime time)
+    minTime = UTCTime (fromGregorian 1980 1 1) 0
+    maxTime = UTCTime (fromGregorian 2107 12 31) 86398
     dosTime = fromIntegral (seconds + shiftL minutes 5 + shiftL hours 11)
     dosDate = fromIntegral (day + shiftL month 5 + shiftL year 9)
     seconds =
