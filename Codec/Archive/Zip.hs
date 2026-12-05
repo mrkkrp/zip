@@ -164,13 +164,14 @@ import Data.Map.Strict qualified as M
 import Data.Sequence (Seq, (|>))
 import Data.Sequence qualified as S
 import Data.Text (Text)
-import Data.Time.Clock (UTCTime)
+import Data.Time.Clock (UTCTime (..))
 import Data.Void
 import Data.Word (Word16, Word32)
 import System.Directory
 import System.FilePath ((</>))
 import System.FilePath qualified as FP
 import System.IO.Error (isDoesNotExistError)
+import System.OsPath qualified as OsPath
 
 import Codec.Archive.Zip.Internal qualified as I
 import Codec.Archive.Zip.Internal.Type
@@ -455,15 +456,20 @@ loadEntry ::
   FilePath ->
   ZipArchive ()
 loadEntry t s path = do
-  apath <- liftIO (canonicalizePath path)
+  -- NOTE The path is kept as an 'OsPath' and the values derived from the
+  -- file status are forced, so that the pending actions do not retain a
+  -- 'String' and a file status buffer per file until they are committed.
+  apath <- liftIO (canonicalizePath path >>= OsPath.encodeFS)
   modTime <- liftIO (getModificationTime path)
-  let src = CB.sourceFile apath
+  let !_ = utctDay modTime
+      !_ = utctDayTime modTime
+      src = liftIO (OsPath.decodeFS apath) >>= CB.sourceFile
   addPending (I.SinkEntry t src s)
   addPending (I.SetModTime modTime s)
-
 #ifndef mingw32_HOST_OS
   status <- liftIO $ Unix.getFileStatus path
-  setExternalFileAttrs (Unix.fromFileMode (Unix.fileMode status)) s
+  let !attrs = Unix.fromFileMode (Unix.fileMode status)
+  setExternalFileAttrs attrs s
 #endif
 
 -- | Copy an entry “as is” from another zip archive. If the entry does not

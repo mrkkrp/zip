@@ -51,6 +51,12 @@
   `Codec.Archive.Zip.Internal` now takes the entries of the archive to copy
   from. [PR 153](https://github.com/mrkkrp/zip/pull/153).
 
+* Make the pending actions created by `loadEntry`, and hence by
+  `packDirRecur`, retain neither a `String` path nor a file status buffer
+  per file. For instance, packing a directory with 54546 files now peaks
+  at 61 MB of live data instead of 336 MB. The lower bound of `filepath` is
+  now 1.4.100. [PR 154](https://github.com/mrkkrp/zip/pull/154).
+
 ## Zip 2.2.2
 
 * Make `sourceEntry` close file handles promptly. [Issue
