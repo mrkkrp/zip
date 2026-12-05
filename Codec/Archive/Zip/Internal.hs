@@ -295,8 +295,12 @@ commit path ArchiveDescription{..} entries xs =
     copiedCD <-
       M.unions
         <$> M.traverseWithKey
-          ( \srcPath m ->
-              copyEntries h srcPath m editing
+          ( \srcPath m -> do
+              srcEntries <-
+                if srcPath == path
+                  then return entries
+                  else snd <$> scanArchive srcPath
+              copyEntries h srcPath srcEntries m editing
           )
           copyingBySource
     sunkCD <-
@@ -491,14 +495,15 @@ copyEntries ::
   Handle ->
   -- | Path to the file to copy the entries from
   FilePath ->
+  -- | Entries of the file to copy the entries from
+  Map EntrySelector EntryDescription ->
   -- | 'Map' from name to use in the new archive to original name
   Map EntrySelector EntrySelector ->
   -- | Additional info that can influence result
   EditingActions ->
   -- | Info to generate central directory file headers later
   IO (Map EntrySelector EntryDescription)
-copyEntries h path names editing = do
-  entries <- snd <$> scanArchive path
+copyEntries h path entries names editing =
   M.traverseWithKey
     ( \newName oldName ->
         case M.lookup oldName entries of

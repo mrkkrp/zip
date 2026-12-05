@@ -653,10 +653,16 @@ commit = do
   actions <- getPending
   exists <- liftIO (doesFileExist file)
   unless (S.null actions && exists) $ do
-    -- NOTE Pending actions are erased before they are executed, so that
-    -- the state does not retain sources of entries while they are being
-    -- consumed. See <https://github.com/mrkkrp/zip/issues/135>.
-    ZipArchive . modify' $ \st -> st{zsActions = S.empty}
+    -- NOTE Pending actions and entries are erased before the actions are
+    -- executed, so that the state retains neither sources of entries while
+    -- they are being consumed (see
+    -- <https://github.com/mrkkrp/zip/issues/135>) nor the old entries
+    -- while the archive is scanned again.
+    ZipArchive . modify' $ \st ->
+      st
+        { zsEntries = M.empty,
+          zsActions = S.empty
+        }
     liftIO (I.commit file odesc oentries actions)
     -- NOTE The most robust way to update the internal description of the
     -- archive is to scan it again—manual manipulations with descriptions of
