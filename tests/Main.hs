@@ -91,6 +91,7 @@ main = hspec $ do
     describe "undoAll" undoAllSpec
     describe "consistency" consistencySpec
     describe "packDirRecur" packDirRecurSpec
+    describe "prepended data" prependedDataSpec
     describe "packDirRecur'" packDirRecur'Spec
     describe "unpackInto" unpackIntoSpec
 
@@ -1106,6 +1107,32 @@ packDirRecurSpec =
       s <- mkEntrySelector "file"
       createArchive path (packDirRecur Store mkEntrySelector dir)
       withArchive path entryContents `shouldReturn` M.singleton s "foo"
+
+prependedDataSpec :: SpecWith FilePath
+prependedDataSpec =
+  context "when an archive has data prepended to it" $ do
+    it "can be read" $ \path ->
+      property $ \(EC m z) prefix -> do
+        createArchive path z
+        prependTo path prefix
+        m' <- withArchive path $ do
+          getEntries >>= mapM_ checkEntry' . M.keys
+          getEntries
+        m' `shouldSatisfy` softEqMap m
+    it "keeps the data when the archive is edited" $ \path ->
+      property $ \(EC m z) prefix txt -> do
+        createArchive path z
+        prependTo path prefix
+        withArchive path (setArchiveComment txt)
+        B.readFile path >>= (`shouldSatisfy` B.isPrefixOf prefix)
+        (txt', m') <- withArchive path $ do
+          getEntries >>= mapM_ checkEntry' . M.keys
+          (,) <$> getArchiveComment <*> getEntries
+        txt' `shouldBe` Just txt
+        m' `shouldSatisfy` softEqMap m
+  where
+    prependTo path prefix =
+      B.readFile path >>= B.writeFile path . (prefix <>)
 
 packDirRecur'Spec :: SpecWith FilePath
 packDirRecur'Spec =
