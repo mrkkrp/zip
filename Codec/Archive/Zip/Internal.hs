@@ -207,20 +207,26 @@ scanArchive ::
   FilePath ->
   IO (ArchiveDescription, Map EntrySelector EntryDescription)
 scanArchive path = withBinaryFile path ReadMode $ \h -> do
-  mecdOffset <- locateECD path h
-  case mecdOffset of
-    Just ecdOffset -> do
+  mecd <- locateECD path h
+  case mecd of
+    Just (ecdOffset, prefix) -> do
       hSeek h AbsoluteSeek ecdOffset
       ecdSize <- subtract ecdOffset <$> hFileSize h
       ecdRaw <- B.hGet h (fromIntegral ecdSize)
       case runGet getECD ecdRaw of
         Left msg -> throwM (ParsingFailed path msg)
         Right ecd -> do
-          hSeek h AbsoluteSeek $ fromIntegral (adCDOffset ecd)
+          let cdOffset = adCDOffset ecd + fromIntegral prefix
+              adjust ed = ed{edOffset = edOffset ed + fromIntegral prefix}
+          hSeek h AbsoluteSeek (fromIntegral cdOffset)
           cdRaw <- B.hGet h $ fromIntegral (adCDSize ecd)
           case runGet getCD cdRaw of
             Left msg -> throwM (ParsingFailed path msg)
-            Right cd -> return (ecd, cd)
+            Right cd ->
+              return
+                ( ecd{adCDOffset = cdOffset},
+                  if prefix == 0 then cd else M.map adjust cd
+                )
     Nothing ->
       throwM (ParsingFailed path "Cannot locate end of central directory")
 
@@ -291,6 +297,9 @@ commit ::
   IO ()
 commit path ArchiveDescription{..} entries xs =
   withNewFile path $ \h -> do
+    prefixLength <- archivePrefixLength path adCDOffset entries
+    when (prefixLength > 0) . C.runConduitRes $
+      CB.sourceFileRange path Nothing (Just prefixLength) .| CB.sinkHandle h
     let (ProducingActions copying sinking, editing) =
           optimize (toRecreatingActions path entries >< xs)
         -- NOTE Forcing the comment here prevents it from retaining 'xs'
@@ -321,6 +330,31 @@ commit path ArchiveDescription{..} entries xs =
         )
         (sinking `M.difference` copiedCD)
     writeCD h comment (copiedCD `M.union` sunkCD)
+
+-- | Determine the length of the data that precedes the contents of an
+-- archive, such as the executable of a self-extracting archive.
+archivePrefixLength ::
+  -- | Location of the archive file
+  FilePath ->
+  -- | Offset of the central directory
+  Natural ->
+  -- | Entries of the archive
+  Map EntrySelector EntryDescription ->
+  IO Integer
+archivePrefixLength path cdOffset entries =
+  if start == 0
+    then return 0
+    else do
+      -- NOTE An archive that starts with a local file header has no
+      -- prefix, even if entries that are skipped when it is scanned
+      -- precede its first entry.
+      sig <- withBinaryFile path ReadMode (`B.hGet` 4)
+      return $
+        if sig == B.pack [0x50, 0x4b, 0x03, 0x04]
+          then 0
+          else fromIntegral start
+  where
+    start = minimum (cdOffset : fmap edOffset (M.elems entries))
 
 -- | Create a new file with the guarantee that in the case of an exception
 -- the old file will be intact. The file is only updated\/replaced if the
@@ -1016,8 +1050,10 @@ putECD totalCount cdSize cdOffset mcomment = do
   putByteString comment
 
 -- | Find the absolute offset of the end of central directory record or, if
--- present, Zip64 end of central directory record.
-locateECD :: FilePath -> Handle -> IO (Maybe Integer)
+-- present, Zip64 end of central directory record, together with the length
+-- of data prepended to the archive that its recorded offsets do not
+-- account for.
+locateECD :: FilePath -> Handle -> IO (Maybe (Integer, Integer))
 locateECD path h = sizeCheck
   where
     sizeCheck = do
@@ -1036,8 +1072,7 @@ locateECD path h = sizeCheck
           result <-
             runMaybeT $
               MaybeT (checkComment pos)
-                >>= MaybeT . checkCDSig
-                >>= MaybeT . checkZip64
+                >>= MaybeT . checkOffsets
           case result of
             Nothing -> bool again (return Nothing) done
             Just ecd -> return (Just ecd)
@@ -1050,36 +1085,67 @@ locateECD path h = sizeCheck
         if l + 22 == size - pos
           then Just pos
           else Nothing
-    checkCDSig pos = do
-      hSeek h AbsoluteSeek (pos + 16)
-      sigPos <- fromIntegral <$> getNum getWord32le 4
-      if sigPos == 0xffffffff -- Zip64 is probably used
-        then return (Just pos)
-        else do
-          hSeek h AbsoluteSeek sigPos
-          cdSig <- getNum getWord32le 4
-          return $
-            if cdSig == 0x02014b50
-              ||
-              -- ↑ normal case: central directory file header signature
-              cdSig == 0x06064b50
-              ||
-              -- ↑ happens when zip 64 archive is empty
-              cdSig == 0x06054b50
-              then -- ↑ happens when vanilla archive is empty
-                Just pos
-              else Nothing
-    checkZip64 pos =
-      if pos < 20
-        then return (Just pos)
-        else do
-          hSeek h AbsoluteSeek (pos - 20)
-          zip64locatorSig <- getNum getWord32le 4
-          if zip64locatorSig == 0x07064b50
+    checkOffsets pos = do
+      mzip64Offset <-
+        if pos < 20
+          then return Nothing
+          else do
+            hSeek h AbsoluteSeek (pos - 20)
+            zip64locatorSig <- getNum getWord32le 4
+            if zip64locatorSig == 0x07064b50
+              then do
+                hSeek h AbsoluteSeek (pos - 12)
+                Just . fromIntegral <$> getNum getWord64le 8
+              else return Nothing
+      hSeek h AbsoluteSeek (pos + 12)
+      cdSize <- fromIntegral <$> getNum getWord32le 4
+      cdOffset <- fromIntegral <$> getNum getWord32le 4
+      case mzip64Offset of
+        Nothing ->
+          if cdOffset == 0xffffffff -- Zip64 is probably used
+            then return (Just (pos, 0))
+            else
+              fmap (pos,) <$> findPrefix isCDStart cdOffset (pos - cdSize)
+        Just zip64Offset -> do
+          -- NOTE The Zip64 end of central directory record normally
+          -- immediately precedes its 20-byte locator and takes 56 bytes.
+          mprefix <- findPrefix (== 0x06064b50) zip64Offset (pos - 76)
+          case mprefix of
+            Nothing -> return Nothing
+            Just prefix -> do
+              valid <-
+                if cdOffset == 0xffffffff
+                  then return True
+                  else maybe False isCDStart <$> sigAt (cdOffset + prefix)
+              return $
+                if valid
+                  then Just (zip64Offset + prefix, prefix)
+                  else Nothing
+    -- Given the recorded offset of a structure and the offset where it is
+    -- expected to be, determine the length of prepended data.
+    findPrefix isSig recorded expected = do
+      atRecorded <- maybe False isSig <$> sigAt recorded
+      if atRecorded
+        then return (Just 0)
+        else
+          if expected > recorded
             then do
-              hSeek h AbsoluteSeek (pos - 12)
-              Just . fromIntegral <$> getNum getWord64le 8
-            else return (Just pos)
+              atExpected <- maybe False isSig <$> sigAt expected
+              return $
+                if atExpected
+                  then Just (expected - recorded)
+                  else Nothing
+            else return Nothing
+    sigAt offset = do
+      hSeek h AbsoluteSeek offset
+      either (const Nothing) Just . runGet getWord32le <$> B.hGet h 4
+    isCDStart sig =
+      sig == 0x02014b50
+        -- ↑ normal case: central directory file header signature
+        || sig == 0x06064b50
+        -- ↑ happens when zip 64 archive is empty
+        || sig == 0x06054b50
+    -- ↑ happens when vanilla archive is empty
     getNum f n = do
       result <- runGet f <$> B.hGet h n
       case result of

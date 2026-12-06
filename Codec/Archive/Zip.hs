@@ -286,6 +286,10 @@ createArchive path m = liftIO $ do
 -- 'EntrySelector' is case-insensitive. These are the consequences of the
 -- design decision to make it impossible to create non-portable archives
 -- with this library.
+--
+-- Archives with data prepended to them, such as self-extracting
+-- executables, are supported, and the prepended data is preserved when they
+-- are edited.
 withArchive ::
   MonadIO m =>
   -- | Location of the archive to work with

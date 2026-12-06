@@ -1,3 +1,12 @@
+## Unreleased
+
+* Support archives with data prepended to them, such as self-extracting
+  executables, also when the offsets recorded in them do not account for
+  the prepended data. Previously, such archives could not be read, and
+  editing an archive dropped the data that preceded it. `locateECD` in
+  `Codec.Archive.Zip.Internal` now also returns the length of the
+  prepended data. [Issue 46](https://github.com/mrkkrp/zip/issues/46).
+
 ## Zip 2.3.0
 
 * Fix a space leak in `commit` that caused sources of entries added via
