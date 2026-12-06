@@ -1,5 +1,11 @@
 ## Unreleased
 
+* Support archives with data prepended to them, such as self-extracting
+  executables, also when the offsets recorded in them do not account for
+  the prepended data. Previously, such archives could not be read, and
+  editing an archive dropped the data that preceded it. [Issue
+  46](https://github.com/mrkkrp/zip/issues/46).
+
 * `withArchive` now throws `ParsingFailed` for archives with encrypted
   entries or entries that need a newer version to extract. Previously, it
   treated the archive as if it ended before the first such entry. [PR
