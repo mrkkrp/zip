@@ -249,6 +249,13 @@ mkEntrySelectorSpec = do
     it "they are rejected" $
       property $ \(RelPath x) ->
         rejects ('/' : x)
+  context "when paths with a drive or a backslash at the start are passed" $
+    it "they are rejected" $ do
+      rejects "c:foo"
+      rejects "c:/foo"
+      rejects "c:\\foo"
+      rejects "\\foo"
+      rejects "\\\\server\\share\\foo"
   context "when paths with trailing path separator are passed" $
     it "they are rejected" $ do
       rejects "foo/"
