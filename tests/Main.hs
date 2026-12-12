@@ -41,6 +41,7 @@ import Test.QuickCheck hiding ((.&.))
 
 import Codec.Archive.Zip
 import Codec.Archive.Zip.CP437
+import Codec.Archive.Zip.Internal (MsDosTime (..), toMsDosTime)
 import Codec.Archive.Zip.Unix
 
 ffffffff :: Natural
@@ -61,6 +62,7 @@ main = hspec $ do
   describe "EntrySelector" entrySelectorSpec
   describe "decodeCP437" decodeCP437Spec
   describe "fromFileMode" fromFileModeSpec
+  describe "toMsDosTime" toMsDosTimeSpec
   around withSandbox $ do
     describe "createArchive" createArchiveSpec
     describe "ZipArchive" zipArchiveSpec
@@ -115,6 +117,19 @@ instance Arbitrary UTCTime where
     UTCTime
       <$> (ModifiedJulianDay <$> choose (44239, 90989))
       <*> (secondsToDiffTime <$> choose (0, 86399))
+
+-- | Generate a time of day in picoseconds, often a whole number of seconds
+-- and sometimes a leap second.
+timeOfDayGen :: Gen DiffTime
+timeOfDayGen =
+  picosecondsToDiffTime
+    <$> oneof
+      [ choose (0, 86400 * second - 1),
+        (* second) <$> choose (0, 86399),
+        choose (86400 * second, 86401 * second - 1)
+      ]
+  where
+    second = 1000000000000
 
 -- | Generate a 'UTCTime' that is representable by a 32-bit @time_t@.
 timeT32Gen :: Gen UTCTime
@@ -296,6 +311,26 @@ decodeCP437Spec = do
       c [0xa0 .. 0xbf] "áíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐"
       c [0xc0 .. 0xdf] "└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀"
       c [0xe0 .. 0xff] "αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ "
+
+toMsDosTimeSpec :: Spec
+toMsDosTimeSpec = do
+  it "encodes the date of every day in the representable range" $
+    forM_ [fromGregorian 1980 1 1 .. fromGregorian 2107 12 31] $ \day -> do
+      let date = msDosDate (toMsDosTime (UTCTime day 0))
+      toGregorian day
+        `shouldBe` ( 1980 + fromIntegral (shiftR date 9),
+                     fromIntegral (shiftR date 5 .&. 0x0f),
+                     fromIntegral (date .&. 0x1f)
+                   )
+  it "encodes the time of day as timeToTimeOfDay splits it" . property $
+    forAll timeOfDayGen $ \dt -> do
+      let t = msDosTime (toMsDosTime (UTCTime (fromGregorian 2000 1 1) dt))
+          TimeOfDay h m s = timeToTimeOfDay dt
+      (h, m, floor (s / 2))
+        `shouldBe` ( fromIntegral (shiftR t 11),
+                     fromIntegral (shiftR t 5 .&. 0x3f),
+                     fromIntegral (t .&. 0x1f) :: Int
+                   )
 
 fromFileModeSpec :: Spec
 fromFileModeSpec =
@@ -657,7 +692,7 @@ setModTimeSpec = do
           setModTime time s
           commit
           edModTime . (! s) <$> getEntries
-        modTime `shouldSatisfy` isCloseTo time
+        modTime `shouldBe` evenSeconds time
   context "when mod time is set (before creation)" $
     it "has no effect" $ \path ->
       property $ \time time' s ->
@@ -670,16 +705,29 @@ setModTimeSpec = do
           modTime `shouldNotSatisfy` isCloseTo time
   context "when mod time is outside of the representable range" $
     it "is clamped" $ \path -> do
-      s <- mkEntrySelector "foo"
-      let modTimeOf time = createArchive path $ do
-            addEntry Store "foo" s
-            setModTime time s
-            commit
-            edModTime . (! s) <$> getEntries
-      modTimeOf (UTCTime (fromGregorian 1970 1 1) 1)
+      storedModTime path (UTCTime (fromGregorian 1970 1 1) 1)
         `shouldReturn` UTCTime (fromGregorian 1980 1 1) 0
-      modTimeOf (UTCTime (fromGregorian 2110 1 1) 0)
+      storedModTime path (UTCTime (fromGregorian 2110 1 1) 0)
         `shouldReturn` UTCTime (fromGregorian 2107 12 31) 86398
+  context "when mod time has a fraction or an odd number of seconds" $
+    it "is truncated to an even number of seconds" $ \path ->
+      storedModTime path (UTCTime (fromGregorian 2024 2 29) 43211.9)
+        `shouldReturn` UTCTime (fromGregorian 2024 2 29) 43210
+  context "when mod time is a leap second" $
+    it "is stored as the 60th second of the last minute" $ \path ->
+      storedModTime path (UTCTime (fromGregorian 2016 12 31) 86400.5)
+        `shouldReturn` UTCTime (fromGregorian 2016 12 31) 86400
+
+-- | The modification time that an entry has after it is set to the given
+-- one in an archive at the given path.
+storedModTime :: FilePath -> UTCTime -> IO UTCTime
+storedModTime path time = do
+  s <- mkEntrySelector "foo"
+  createArchive path $ do
+    addEntry Store "foo" s
+    setModTime time s
+    commit
+    edModTime . (! s) <$> getEntries
 
 extraFieldSpec :: SpecWith FilePath
 extraFieldSpec = do
@@ -959,6 +1007,12 @@ entryContents :: ZipArchive (Map EntrySelector ByteString)
 entryContents = getEntries >>= M.traverseWithKey (\s _ -> getEntry s)
 
 -- | Compare times forgiving a minor difference.
+-- | The given time with its seconds truncated to an even number, as the
+-- MS-DOS format stores them.
+evenSeconds :: UTCTime -> UTCTime
+evenSeconds (UTCTime day dt) =
+  UTCTime day (secondsToDiffTime (2 * (floor dt `div` 2)))
+
 isCloseTo :: UTCTime -> UTCTime -> Bool
 isCloseTo a b = abs (diffUTCTime a b) < 2
 
