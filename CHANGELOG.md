@@ -1,4 +1,4 @@
-## Unreleased
+## Zip 2.4.0
 
 * On Unix-like systems, `unpackInto` now restores the permissions that
   archives record, except the set-user-ID, set-group-ID, and sticky bits,
