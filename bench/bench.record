@@ -24,66 +24,66 @@ create          65001416      61965190  addEntry Store
 create         208515416     123624267  addEntry Zstd
 create          28657200     140891254  addEntry incompressible
 create          54203832      51919594  addEntry small entries
-create         151941224     148443763  copyEntry
+create         151971528     148707874  copyEntry
 create         233035592     321040847  loadEntry
-create         252005032     368284579  packDirRecur
-create         253751272     373424114  packDirRecur'
+create         252032456     368527511  packDirRecur
+create         253778704     373675418  packDirRecur'
 create         129124776     280208531  sinkEntry
-edit           230056736     240091580  addEntry
-edit           136522344     135658103  addExtraField
-edit           215494696     226858999  commit twice
-edit           304386960     325849980  copyEntry
-edit           129686864     120242830  deleteArchiveComment
-edit            78622792      85761906  deleteEntry
-edit           131047784     123312432  deleteEntryComment
-edit           131626552     124117825  deleteExtraField
-edit           131184008     123266662  forEntries
-edit           175954512     187539785  recompress Deflate to Store
-edit           319690856     249364896  recompress Deflate to Zstd
-edit           177493536     306235002  recompress Store to Deflate
-edit           235257272     254899126  rename added entries
-edit           132374888     126059444  renameEntry
-edit           129711680     120114061  setArchiveComment
-edit           131147472     123131339  setEntryComment
-edit           130935960     123236644  setExternalFileAttrs
-edit           130440040     120838382  setModTime
+edit           230081312     240344752  addEntry
+edit           136546920     135916082  addExtraField
+edit           215543848     227373104  commit twice
+edit           304460688     326616606  copyEntry
+edit           129711440     120498389  deleteArchiveComment
+edit            78647368      86016097  deleteEntry
+edit           131072360     123573404  deleteEntryComment
+edit           131651128     124381644  deleteExtraField
+edit           131208584     123527964  forEntries
+edit           175979088     187798884  recompress Deflate to Store
+edit           319690856     249630248  recompress Deflate to Zstd
+edit           177518112     306492889  recompress Store to Deflate
+edit           235281848     255132093  rename added entries
+edit           132399464     126323997  renameEntry
+edit           129736256     120380801  setArchiveComment
+edit           131172048     123381154  setEntryComment
+edit           130960536     123487257  setExternalFileAttrs
+edit           130464616     121095023  setModTime
 edit             4139152       3523336  undoAll
-edit           186625064     209562414  undoEntryChanges
-malformed        9930824      14903774  CP437 names
-malformed       14708664      20173574  corrupted local header
+edit           186649640     209817232  undoEntryChanges
+malformed        9935624      14951223  CP437 names
+malformed       14713464      20225932  corrupted local header
 malformed        7323728       9175675  encrypted
-malformed      159604568     194846039  failed commit
+malformed      159657608     195355471  failed commit
 malformed        6846128       8580352  invalid UTF-8
-malformed        8841296      13641565  invalid names
-malformed       10684432      16277744  missing entry
+malformed        8846096      13681148  invalid names
+malformed       10689232      16328263  missing entry
 malformed        7038272       8780219  multi-disk
 malformed        8174048      10040769  newer version
 malformed       42465000      84528944  not an archive
 malformed        5140752       5549658  too short
-malformed        6710128       8332747  unknown method
+malformed        6710128       8331341  unknown method
 read            22010176      38821682  archive comment
-read           139398744     172677162  checkEntry
-read             5694424       7091092  empty archive
-read            17712544      25561220  entry comments
-read           230905112     439650500  getEntries
-read           110817656     377731037  getEntry BZip2
-read           139604752     165915013  getEntry Deflate
-read            90993016      95025205  getEntry Store
-read           234115240     129852164  getEntry Zstd
-read           132714880     136432843  getEntrySource
-read            10036440      15514395  monad instances
-read           170250624     190279484  saveEntry
-read           139390752     165342398  sourceEntry
-read            30846312      32595124  tiny archive
-read           175453776     218021793  unpackInto
+read           139426168     172946703  checkEntry
+read             5694424       7088233  empty archive
+read            17717344      25610803  entry comments
+read           231150872     442166491  getEntries
+read           110845080     377991789  getEntry BZip2
+read           139632184     166201099  getEntry Deflate
+read            91020440      95284053  getEntry Store
+read           234142664     130112259  getEntry Zstd
+read           132738200     136712493  getEntrySource
+read            10041240      15566682  monad instances
+read           170278048     190541361  saveEntry
+read           139418176     165602691  sourceEntry
+read            30851112      32644842  tiny archive
+read           175481192     218274934  unpackInto
 selector           61632        110510  Eq
 selector          398576       1044959  Ord
 selector         2529632       3639399  Show
 selector         5831712      10316316  Show EntrySelectorException
 selector         1352832       1898467  Show ZipException
 selector           61632         88901  getEntryName
-selector         9481600      25700670  mkEntrySelector
-selector        45292376     111096888  mkEntrySelector invalid
+selector         9498400      25850098  mkEntrySelector
+selector        45304400     111200797  mkEntrySelector invalid
 selector         1572832       2194558  unEntrySelector
 unix              426016        561561  fromFileMode
 unix             6815776       8851602  toFileMode

@@ -1,5 +1,13 @@
 ## Unreleased
 
+* `mkEntrySelector` now rejects paths with a drive, such as `c:foo`, and
+  paths that start with a backslash on every platform, and paths that
+  start with a slash on Windows too. Entries with such names are skipped
+  when an archive is read, as entries with other invalid names are.
+  Previously, on Windows, `unpackInto` wrote an entry named `c:foo` into
+  the current directory of drive C rather than into the directory that it
+  was given. [PR 164](https://github.com/mrkkrp/zip/pull/164).
+
 * Support archives with data prepended to them, such as self-extracting
   executables, also when the offsets recorded in them do not account for
   the prepended data. Previously, such archives could not be read, and

@@ -95,7 +95,9 @@ instance Show EntrySelector where
 --
 --     * 'System.FilePath.Posix.isValid'
 --     * 'System.FilePath.Windows.isValid'
---     * it is a relative path without a slash at the end
+--     * it is a relative path, without a drive, such as @c:@, and without
+--       a slash or a backslash at the start, on every platform
+--     * it has no slash at the end
 --     * the binary representation of the normalized path should be no longer
 --       than 65535 bytes
 --
@@ -117,9 +119,11 @@ mkEntrySelector path =
                       T.toCaseFold (T.pack (intercalate "\0" pieces))
                   }
               binLength = B.length . T.encodeUtf8 . getEntryName
+              rooted = any Windows.isPathSeparator (take 1 path)
            in if Posix.isValid path
                 && Windows.isValid path
-                && not (FP.isAbsolute path || FP.hasTrailingPathSeparator path)
+                && not (Windows.hasDrive path || rooted)
+                && not (FP.hasTrailingPathSeparator path)
                 && ("." `notElem` pieces)
                 && (".." `notElem` pieces)
                 && binLength selector <= 0xffff
