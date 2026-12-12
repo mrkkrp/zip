@@ -1,0 +1,89 @@
+# The benchmark record. Run with LYNCEUS_ACCEPT=1 to overwrite.
+#
+# compiler    The compiler the benchmarks were built with, which what
+#             they allocate depends on.
+# processor   The processor the instructions were counted on, which
+#             how many there are depends on, or none.
+#
+# Every other line is a benchmark:
+#
+# group         The group of the benchmark.
+# allocated     The bytes it allocates.
+# instructions  The instructions it retires in user space, or - where
+#               they were not counted.
+# benchmark     The name of the benchmark.
+
+compiler ghc 9.14.2
+processor AMD Ryzen AI 9 HX 370 w/ Radeon 890M
+
+# group        allocated  instructions  benchmark
+cp437            4556952       5165980  decodeCP437
+create          96412528     832989260  addEntry BZip2
+create         117152048     265637242  addEntry Deflate
+create          70613464      85943388  addEntry Store
+create         214127464     147620835  addEntry Zstd
+create          30060608     146892095  addEntry incompressible
+create          59815880      76001637  addEntry small entries
+create         157734000     172498882  copyEntry
+create         238647640     344950592  loadEntry
+create         257617080     392310220  packDirRecur
+create         259363320     397380297  packDirRecur'
+create         134736824     304333383  sinkEntry
+edit           241388760     288074333  addEntry
+edit           142243832     159547220  addExtraField
+edit           223626424     261909232  commit twice
+edit           315896312     373755195  copyEntry
+edit           135408344     144213921  deleteArchiveComment
+edit            81210888      97113109  deleteEntry
+edit           136769328     147163575  deleteEntryComment
+edit           137348096     147963744  deleteExtraField
+edit           136905400     147132714  forEntries
+edit           181659648     211483946  recompress Deflate to Store
+edit           325396000     273208286  recompress Deflate to Zstd
+edit           183198720     330139980  recompress Store to Deflate
+edit           246590384     302743528  rename added entries
+edit           138096416     149906793  renameEntry
+edit           135433144     144105402  setArchiveComment
+edit           136869048     146978371  setEntryComment
+edit           136657480     147078725  setExternalFileAttrs
+edit           137831328     150548320  setModTime
+edit             4317048       3587233  undoAll
+edit           192346616     233426499  undoEntryChanges
+malformed        9932424      14833144  CP437 names
+malformed       14710000      20082503  corrupted local header
+malformed        6002832       7562676  encrypted
+malformed      163414096     210912472  failed commit
+malformed        6847336       8506498  invalid UTF-8
+malformed        8842928      13565483  invalid names
+malformed       10686016      16210553  missing entry
+malformed        6970240       8660525  multi-disk
+malformed        6066520       7671218  newer version
+malformed       42465000      84578532  not an archive
+malformed        5140752       5550216  too short
+malformed        6711608       8259587  unknown method
+read            22016352      38775062  archive comment
+read           139579472     172741928  checkEntry
+read             5660824       7006901  empty archive
+read            17714064      25486309  entry comments
+read           232683928     440030007  getEntries
+read           110998384     377790818  getEntry BZip2
+read           139785480     165990096  getEntry Deflate
+read            91173744      95093229  getEntry Store
+read           234295968     129886152  getEntry Zstd
+read           132895608     136513532  getEntrySource
+read            10038048      15440723  monad instances
+read           170431352     190343957  saveEntry
+read           139571480     165411481  sourceEntry
+read            30847792      32523561  tiny archive
+read           175634504     218087453  unpackInto
+selector           61632        110510  Eq
+selector          398576       1044959  Ord
+selector         2529632       3639399  Show
+selector         5831712      10316316  Show EntrySelectorException
+selector         1352832       1898467  Show ZipException
+selector           61632         88901  getEntryName
+selector         9481600      25700670  mkEntrySelector
+selector        45292376     111096888  mkEntrySelector invalid
+selector         1572832       2194558  unEntrySelector
+unix              426016        561561  fromFileMode
+unix             6815776       8851602  toFileMode
