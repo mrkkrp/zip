@@ -13,3 +13,4 @@ jobs:
     uses: mrkkrp/haskell-ci/.github/workflows/haskell-ci.yml@master
     with:
       run-benchmarks: true
+      test-windows: true
