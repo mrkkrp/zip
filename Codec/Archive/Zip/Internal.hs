@@ -191,7 +191,8 @@ zipVersion = Version [6, 3] []
 --     the file;
 --
 --     * 'ParsingFailed' when specified archive is something this library
---     cannot parse (this includes multi-disk archives, for example).
+--     cannot parse (this includes multi-disk archives, encrypted entries,
+--     and entries that need a newer version to extract, for example).
 --
 -- Please note that entries with invalid (non-portable) file names may be
 -- missing in the list of entries. Files that are compressed with
@@ -712,14 +713,26 @@ getLocalHeaderGap = do
 
 -- | Parse central directory file headers and put them into a 'Map'.
 getCD :: Get (Map EntrySelector EntryDescription)
-getCD = M.fromList . catMaybes <$> many getCDHeader
+getCD = M.fromList . catMaybes <$> go
+  where
+    -- The headers end where another signature, such as that of a digital
+    -- signature, or the end of the input begins, while a header that
+    -- cannot be parsed fails the whole parse.
+    go = do
+      n <- remaining
+      if n < 4
+        then return []
+        else do
+          sig <- getWord32le -- central file header signature
+          if sig == 0x02014b50
+            then (:) <$> getCDHeader <*> go
+            else return []
 
--- | Parse a single central directory file header. If it's a directory or a
--- file compressed with an unsupported compression method, 'Nothing' is
--- returned.
+-- | Parse a single central directory file header after its signature. If
+-- it's a directory or a file compressed with an unsupported compression
+-- method, 'Nothing' is returned.
 getCDHeader :: Get (Maybe (EntrySelector, EntryDescription))
 getCDHeader = do
-  getSignature 0x02014b50 -- central file header signature
   versionMadeBy <- toVersion <$> getWord16le -- version made by
   versionNeeded <- toVersion <$> getWord16le -- version needed to extract
   when (versionNeeded > zipVersion) . fail $

@@ -276,7 +276,8 @@ createArchive path m = liftIO $ do
 --     the file;
 --
 --     * 'ParsingFailed' when specified archive is something this library
---     cannot parse (this includes multi-disk archives, for example).
+--     cannot parse (this includes multi-disk archives, encrypted entries,
+--     and entries that need a newer version to extract, for example).
 --
 -- Please note that entries with invalid (non-portable) file names may be
 -- missing in the list of entries. Files that are compressed with
