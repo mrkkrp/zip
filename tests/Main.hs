@@ -442,6 +442,35 @@ withArchiveSpec = do
         `shouldThrow` isParsingFailedWith
           path
           "No support for multi-disk archives"
+  context "when the central directory ends with a digital signature" $
+    it "reads the entries before it" $ \path -> do
+      s <- mkEntrySelector "foo"
+      createArchive path (addEntry Store "bar" s)
+      b <- B.readFile path
+      let (start, ecd) = B.breakSubstring "PK\x05\x06" b
+      B.writeFile path (start <> "PK\x05\x05\x00\x00" <> ecd)
+      -- The size of the central directory, which grows by that of the
+      -- digital signature, fits in the first byte of its field.
+      patchFile path "PK\x05\x06" 12 (+ 6)
+      withArchive path entryContents `shouldReturn` M.singleton s "bar"
+  context "when an entry is encrypted" $
+    it "throws 'ParsingFailed' exception" $ \path -> do
+      s <- mkEntrySelector "foo"
+      createArchive path (addEntry Store "bar" s)
+      patchFile path "PK\x01\x02" 8 (.|. 1)
+      withArchive path (return ())
+        `shouldThrow` isParsingFailedWith
+          path
+          "Encrypted archives are not supported"
+  context "when an entry needs a newer version to extract" $
+    it "throws 'ParsingFailed' exception" $ \path -> do
+      s <- mkEntrySelector "foo"
+      createArchive path (addEntry Store "bar" s)
+      patchFile path "PK\x01\x02" 6 (const 64)
+      withArchive path (return ())
+        `shouldThrow` isParsingFailedWith
+          path
+          "Version required to extract the archive is 6.4 (can do 6.3)"
   context "when an entry is compressed with an unknown method" $
     it "skips it" $ \path -> do
       [a, b] <- mapM mkEntrySelector ["a", "b"]

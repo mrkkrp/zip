@@ -1,5 +1,10 @@
 ## Unreleased
 
+* `withArchive` now throws `ParsingFailed` for archives with encrypted
+  entries or entries that need a newer version to extract. Previously, it
+  treated the archive as if it ended before the first such entry. [PR
+  162](https://github.com/mrkkrp/zip/pull/162).
+
 * Encoding a modification time in the MS-DOS format now allocates about
   500 bytes, rather than up to 3 KB, whatever the time. [PR
   161](https://github.com/mrkkrp/zip/pull/161).
