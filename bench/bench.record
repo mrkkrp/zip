@@ -18,58 +18,58 @@ processor AMD Ryzen AI 9 HX 370 w/ Radeon 890M
 
 # group        allocated  instructions  benchmark
 cp437            4556952       5165980  decodeCP437
-create          90800480     809070294  addEntry BZip2
-create         111540000     241679679  addEntry Deflate
-create          65001416      61965190  addEntry Store
-create         208515416     123624267  addEntry Zstd
-create          28657200     140891254  addEntry incompressible
-create          54203832      51919594  addEntry small entries
-create         151971528     148707874  copyEntry
-create         233035592     321040847  loadEntry
-create         252032456     368527511  packDirRecur
-create         253778704     373675418  packDirRecur'
-create         129124776     280208531  sinkEntry
-edit           230081312     240344752  addEntry
-edit           136546920     135916082  addExtraField
-edit           215543848     227373104  commit twice
-edit           304460688     326616606  copyEntry
-edit           129711440     120498389  deleteArchiveComment
-edit            78647368      86016097  deleteEntry
-edit           131072360     123573404  deleteEntryComment
-edit           131651128     124381644  deleteExtraField
-edit           131208584     123527964  forEntries
-edit           175979088     187798884  recompress Deflate to Store
-edit           319690856     249630248  recompress Deflate to Zstd
-edit           177518112     306492889  recompress Store to Deflate
-edit           235281848     255132093  rename added entries
-edit           132399464     126323997  renameEntry
-edit           129736256     120380801  setArchiveComment
-edit           131172048     123381154  setEntryComment
-edit           130960536     123487257  setExternalFileAttrs
-edit           130464616     121095023  setModTime
+create          90836112     809070294  addEntry BZip2
+create         111575608     241679679  addEntry Deflate
+create          65037032      61995357  addEntry Store
+create         208551056     123649269  addEntry Zstd
+create          28668248     140891254  addEntry incompressible
+create          54239680      51944900  addEntry small entries
+create         152004296     148707874  copyEntry
+create         233071224     321040847  loadEntry
+create         252065224     368527511  packDirRecur
+create         253811472     373675418  packDirRecur'
+create         129160368     280208531  sinkEntry
+edit           230146848     240390223  addEntry
+edit           136579688     135893501  addExtraField
+edit           215699496     227551000  commit twice
+edit           304526224     326616606  copyEntry
+edit           129744208     120521979  deleteArchiveComment
+edit            78663752      86034087  deleteEntry
+edit           131105128     123598728  deleteEntryComment
+edit           131683896     124400670  deleteExtraField
+edit           131241352     123527964  forEntries
+edit           176011856     187818906  recompress Deflate to Store
+edit           319748200     249630248  recompress Deflate to Zstd
+edit           177550880     306492889  recompress Store to Deflate
+edit           235453920     255343620  rename added entries
+edit           132538728     126492234  renameEntry
+edit           129769024     120402140  setArchiveComment
+edit           131204816     123406069  setEntryComment
+edit           130993304     123487257  setExternalFileAttrs
+edit           130497384     121125475  setModTime
 edit             4139152       3523336  undoAll
-edit           186649640     209817232  undoEntryChanges
-malformed        9935624      14951223  CP437 names
+edit           186682408     209817232  undoEntryChanges
+malformed        9935624      14953116  CP437 names
 malformed       14713464      20225932  corrupted local header
 malformed        7323728       9175675  encrypted
 malformed      159657608     195355471  failed commit
 malformed        6846128       8580352  invalid UTF-8
-malformed        8846096      13681148  invalid names
+malformed        8846096      13683247  invalid names
 malformed       10689232      16328263  missing entry
 malformed        7038272       8780219  multi-disk
 malformed        8174048      10040769  newer version
 malformed       42465000      84528944  not an archive
-malformed        5140752       5549658  too short
-malformed        6710128       8331341  unknown method
+malformed        5140752       5550244  too short
+malformed        6710128       8333030  unknown method
 read            22010176      38821682  archive comment
 read           139426168     172946703  checkEntry
 read             5694424       7088233  empty archive
 read            17717344      25610803  entry comments
 read           231150872     442166491  getEntries
 read           110845080     377991789  getEntry BZip2
-read           139632184     166201099  getEntry Deflate
+read           139632184     166166028  getEntry Deflate
 read            91020440      95284053  getEntry Store
-read           234142664     130112259  getEntry Zstd
+read           234142664     130094548  getEntry Zstd
 read           132738200     136712493  getEntrySource
 read            10041240      15566682  monad instances
 read           170278048     190541361  saveEntry

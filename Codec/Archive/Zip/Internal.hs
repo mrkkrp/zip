@@ -456,7 +456,8 @@ optimize =
               eaDeleteComment = renameKey os ns (eaDeleteComment ea),
               eaModTime = renameKey os ns (eaModTime ea),
               eaExtraField = renameKey os ns (eaExtraField ea),
-              eaDeleteField = renameKey os ns (eaDeleteField ea)
+              eaDeleteField = renameKey os ns (eaDeleteField ea),
+              eaExtFileAttr = renameKey os ns (eaExtFileAttr ea)
             }
         )
       DeleteEntry s ->
@@ -587,7 +588,10 @@ sinkEntry h s o src EditingActions{..} = do
       modTime = case o of
         Borrowed ed -> edModTime ed
         _ -> currentTime
-      extFileAttr = M.findWithDefault defaultFileMode s eaExtFileAttr
+      oldExtFileAttr = case o of
+        Borrowed ed -> edExternalFileAttrs ed
+        _ -> defaultFileMode
+      extFileAttr = M.findWithDefault oldExtFileAttr s eaExtFileAttr
       oldExtraFields = case o of
         Borrowed ed -> edExtraField ed
         _ -> M.empty

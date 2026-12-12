@@ -939,13 +939,24 @@ extraFieldSpec = do
             `shouldBe` (Nothing, Just b')
 
 setExternalFileAttrsSpec :: SpecWith FilePath
-setExternalFileAttrsSpec =
+setExternalFileAttrsSpec = do
   context "when an external file attribute is added (after creation)" $
     it "sets a custom external file attribute" $ \path ->
       property $ \attr s -> do
         attr' <- createArchive path $ do
           addEntry Store "foo" s
           setExternalFileAttrs attr s
+          commit
+          edExternalFileAttrs . (! s) <$> getEntries
+        attr' `shouldBe` attr
+  context "when the archive is edited (after creation)" $
+    it "keeps the external file attributes of other entries" $ \path ->
+      property $ \attr s s' -> s /= s' ==> do
+        attr' <- createArchive path $ do
+          addEntry Store "foo" s
+          setExternalFileAttrs attr s
+          commit
+          addEntry Store "bar" s'
           commit
           edExternalFileAttrs . (! s) <$> getEntries
         attr' `shouldBe` attr
@@ -1260,6 +1271,7 @@ softEq a b =
     && edUncompressedSize a == edUncompressedSize b
     && edComment a == edComment b
     && M.delete 1 (edExtraField a) == M.delete 1 (edExtraField b)
+    && edExternalFileAttrs a == edExternalFileAttrs b
 
 -- | Compare two maps describing archive entries in such a way that only
 -- some fields in 'EntryDescription' record are tested.
