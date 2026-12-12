@@ -141,6 +141,9 @@ test-suite tests
     transformers-base,
     zip,
 
+  if !os(windows)
+    build-depends: unix <2.9
+
   if flag(dev)
     cpp-options: -DHASKELL_ZIP_DEV_MODE
 
