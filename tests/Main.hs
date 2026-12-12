@@ -18,7 +18,7 @@ import Data.ByteString.Lazy qualified as LB
 import Data.Conduit qualified as C
 import Data.Conduit.List qualified as CL
 import Data.DList qualified as DList
-import Data.List (intercalate, isInfixOf)
+import Data.List (intercalate, isInfixOf, isSuffixOf)
 import Data.Map (Map, (!))
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromJust)
@@ -154,13 +154,16 @@ instance Arbitrary RelPath where
       resize 10 $
         intercalate "/"
           <$> listOf1
-            ( (++)
-                <$> vectorOf 3 charGen
-                <*> listOf1 charGen
+            ( ((++) <$> vectorOf 3 charGen <*> listOf1 charGen)
+                `suchThat` keptByWindows
             )
     case mkEntrySelector p of
       Nothing -> arbitrary
       Just _ -> return (RelPath p)
+    where
+      -- Windows drops dots and spaces at the end of names in some calls
+      -- but not in others.
+      keptByWindows x = not (any (`isSuffixOf` x) [".", " "])
 
 instance Arbitrary EntrySelector where
   arbitrary = do
