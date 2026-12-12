@@ -1,5 +1,10 @@
 ## Unreleased
 
+* Editing an archive no longer resets the external file attributes, which
+  hold Unix permissions, of the entries that it copies, and renaming an
+  entry no longer drops the external file attributes set for it before the
+  next commit. [PR 163](https://github.com/mrkkrp/zip/pull/163).
+
 * `mkEntrySelector` now rejects paths with a drive, such as `c:foo`, and
   paths that start with a backslash on every platform, and paths that
   start with a slash on Windows too. Entries with such names are skipped
