@@ -16,6 +16,9 @@ synopsis: Operations on zip archives
 description: Operations on zip archives.
 category: Codec
 build-type: Simple
+extra-source-files:
+  bench/bench.record
+
 extra-doc-files:
   CHANGELOG.md
   README.md
@@ -49,7 +52,9 @@ common shared
     base >=4.15 && <5,
     filepath >=1.4.100 && <1.6,
 
-  ghc-options: -Wall
+  ghc-options:
+    -O2
+    -Wall
 
   if flag(dev)
     ghc-options:
@@ -59,8 +64,6 @@ common shared
       -Wunused-packages
       -haddock
       -Winvalid-haddock
-  else
-    ghc-options: -O2
 
 library
   import: shared
@@ -144,3 +147,34 @@ test-suite tests
 
   if !flag(disable-zstd)
     cpp-options: -DENABLE_ZSTD
+
+benchmark bench
+  import: shared
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  hs-source-dirs: bench
+  other-modules:
+    Bench.Create
+    Bench.Edit
+    Bench.Malformed
+    Bench.Pure
+    Bench.Read
+    Bench.Utils
+
+  build-depends:
+    bytestring >=0.9 && <0.13,
+    conduit >=1.3 && <1.4,
+    containers >=0.5 && <0.9,
+    deepseq >=1.4 && <1.6,
+    directory >=1.2.2 && <1.4,
+    lynceus >=0.0.1 && <0.1,
+    monad-control >=1.0 && <1.1,
+    primitive >=0.6 && <0.10,
+    text >=0.2 && <2.2,
+    time >=1.4 && <1.16,
+    transformers-base,
+    zip,
+
+  ghc-options:
+    -rtsopts
+    "-with-rtsopts=-A1g -O1g -C1000 -T"

@@ -1,4 +1,4 @@
 packages: .
 tests: True
 benchmarks: True
-constraints: zip +dev, bzlib-conduit -system-bzip2
+constraints: zip +dev, bzlib-conduit -system-bzip2, zlib +bundled-c-zlib
