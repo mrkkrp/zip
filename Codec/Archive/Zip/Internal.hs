@@ -34,7 +34,6 @@ import Data.Conduit.Binary qualified as CB
 import Data.Conduit.List qualified as CL
 import Data.Conduit.Zlib qualified as Z
 import Data.Digest.CRC32 (crc32Update)
-import Data.Fixed (Fixed (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as M
 import Data.Maybe (catMaybes, fromJust, isNothing)
@@ -1228,21 +1227,44 @@ crc32Sink = CL.fold crc32Update 0
 -- | Convert 'UTCTime' to the MS-DOS time format, clamping it to the
 -- representable range from 1980-01-01 00:00:00 to 2107-12-31 23:59:58.
 toMsDosTime :: UTCTime -> MsDosTime
-toMsDosTime time = MsDosTime dosDate dosTime
+toMsDosTime UTCTime{..} = MsDosTime dosDate dosTime
   where
-    UTCTime{..} = max minTime (min maxTime time)
-    minTime = UTCTime (fromGregorian 1980 1 1) 0
-    maxTime = UTCTime (fromGregorian 2107 12 31) 86398
-    dosTime = fromIntegral (seconds + shiftL minutes 5 + shiftL hours 11)
-    dosDate = fromIntegral (day + shiftL month 5 + shiftL year 9)
-    seconds =
-      let (MkFixed x) = todSec tod
-       in fromIntegral (x `quot` 2000000000000)
-    minutes = todMin tod
-    hours = todHour tod
-    tod = timeToTimeOfDay utctDayTime
-    year = fromIntegral year' - 1980
-    (year', month, day) = toGregorian utctDay
+    (mjd, picoseconds) =
+      max minTime . min maxTime $
+        (toModifiedJulianDay utctDay, diffTimeToPicoseconds utctDayTime)
+    minTime = (mjdOf 1980 1 1, 0)
+    maxTime = (mjdOf 2107 12 31, 86398 * second)
+    mjdOf y m d = toModifiedJulianDay (fromGregorian y m d)
+    second = 1000000000000
+    !dosTime = fromIntegral (seconds + shiftL minutes 5 + shiftL hours 11)
+    !dosDate = fromIntegral (day + shiftL month 5 + shiftL (year - 1980) 9)
+    -- The fields of 'timeToTimeOfDay', which puts a leap second at 23:59.
+    (hours, minutes, seconds)
+      | s >= 86400 = (23, 59, (s - 86340) `div` 2)
+      | otherwise = (s `div` 3600, s `div` 60 `mod` 60, s `mod` 60 `div` 2)
+      where
+        s = fromIntegral (picoseconds `div` second) :: Int
+    (year, month, day) = civilFromDays (fromIntegral mjd)
+
+-- | Convert a Modified Julian Day to the year, month, and day of the
+-- proleptic Gregorian calendar, like 'toGregorian', but in 'Int' rather
+-- than 'Integer'.
+--
+-- See: <https://howardhinnant.github.io/date_algorithms.html#civil_from_days>
+civilFromDays :: Int -> (Int, Int, Int)
+civilFromDays mjd = (if m <= 2 then y + 1 else y, m, d)
+  where
+    -- Days since 0000-03-01, so that the leap day ends a year.
+    z = mjd + 678881
+    era = z `div` 146097
+    doe = z - era * 146097
+    yoe = (doe - leapDays) `div` 365
+    leapDays = doe `div` 1460 - doe `div` 36524 + doe `div` 146096
+    y = yoe + era * 400
+    doy = doe - (365 * yoe + yoe `div` 4 - yoe `div` 100)
+    mp = (5 * doy + 2) `div` 153
+    d = doy - (153 * mp + 2) `div` 5 + 1
+    m = if mp < 10 then mp + 3 else mp - 9
 
 -- | Convert MS-DOS date-time to 'UTCTime'.
 fromMsDosTime :: MsDosTime -> UTCTime

@@ -1,3 +1,9 @@
+## Unreleased
+
+* Encoding a modification time in the MS-DOS format now allocates about
+  500 bytes, rather than up to 3 KB, whatever the time. [PR
+  161](https://github.com/mrkkrp/zip/pull/161).
+
 ## Zip 2.3.0
 
 * Fix a space leak in `commit` that caused sources of entries added via
