@@ -155,6 +155,7 @@ import Control.Monad.State.Strict
 import Control.Monad.Trans.Control (MonadBaseControl (..))
 import Control.Monad.Trans.Resource (MonadResource, ResourceT)
 import Data.ByteString (ByteString)
+import Data.ByteString.Lazy qualified as BL
 import Data.Conduit (ConduitT, (.|))
 import Data.Conduit qualified as C
 import Data.Conduit.Binary qualified as CB
@@ -162,6 +163,7 @@ import Data.Conduit.List qualified as CL
 import Data.DList qualified as DList
 import Data.Map.Strict (Map, (!))
 import Data.Map.Strict qualified as M
+import Data.Maybe (catMaybes)
 import Data.Sequence (Seq, (|>))
 import Data.Sequence qualified as S
 import Data.Text (Text)
@@ -179,7 +181,13 @@ import Codec.Archive.Zip.Internal qualified as I
 import Codec.Archive.Zip.Internal.Type
 
 #ifndef mingw32_HOST_OS
+import Data.Bits (shiftR, (.&.))
+import Data.ByteString qualified as B
+import Data.List (isPrefixOf)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import System.IO.Error (tryIOError)
 import System.Posix qualified as Unix
 
 import Codec.Archive.Zip.Unix qualified as Unix
@@ -415,6 +423,14 @@ checkEntry s = do
 
 -- | Unpack the archive into the specified directory. The directory will be
 -- created if it does not exist.
+--
+-- On Unix-like systems, the permissions that the archive records are
+-- restored, except the set-user-ID, set-group-ID, and sticky bits, and the
+-- entries that it records as symbolic links, as @zip --symlinks@ does, are
+-- created as links after all other entries. A link whose target is
+-- absolute, does not lead to a path inside the directory, or has @..@
+-- components after other components, which could lead out through other
+-- links, is skipped.
 unpackInto :: FilePath -> ZipArchive ()
 unpackInto dir' = do
   entries <- getEntries
@@ -423,13 +439,22 @@ unpackInto dir' = do
     liftIO $ do
       dir <- makeAbsolute dir'
       createDirectoryIfMissing True dir
-      withBinaryFile file ReadMode $ \h ->
-        forM_ (M.toList entries) $ \(s, desc) -> do
+      links <- withBinaryFile file ReadMode $ \h ->
+        fmap catMaybes . forM (M.toList entries) $ \(s, desc) -> do
           let path = dir </> unEntrySelector s
+              source = I.sourceEntryFromHandle file h desc True
           createDirectoryIfMissing True (FP.takeDirectory path)
-          C.runConduitRes $
-            I.sourceEntryFromHandle file h desc True .| CB.sinkFile path
-          setModificationTime path (edModTime desc)
+          if isLink desc
+            then do
+              raw <- C.runConduitRes (source .| CB.take linkTargetLimit)
+              return (Just (s, BL.toStrict raw))
+            else do
+              removeInTheWay path
+              C.runConduitRes (source .| CB.sinkFile path)
+              setModificationTime path (edModTime desc)
+              restorePermissions path desc
+              return Nothing
+      createLinks dir links
 
 -- | Get the archive comment.
 getArchiveComment :: ZipArchive (Maybe Text)
@@ -723,6 +748,88 @@ modifyActions f = ZipArchive (modify g)
 -- | Add a new action to the list of pending actions.
 addPending :: I.PendingAction -> ZipArchive ()
 addPending a = modifyActions (|> a)
+
+-- | The limit on the length of the targets of links that 'unpackInto'
+-- creates, @PATH_MAX@ on Linux.
+linkTargetLimit :: Int
+linkTargetLimit = 4096
+
+-- | Whether the external attributes of an entry record a symbolic link in
+-- the file type of a Unix mode.
+isLink :: EntryDescription -> Bool
+
+-- | Restore the permissions that the external attributes of an entry record
+-- in a Unix mode, if they record one, except the set-user-ID, set-group-ID,
+-- and sticky bits.
+restorePermissions :: FilePath -> EntryDescription -> IO ()
+
+-- | Remove what is at the given path unless it is a directory, so that a
+-- file or a link there is replaced instead of written through.
+removeInTheWay :: FilePath -> IO ()
+
+-- | Create symbolic links with the given targets for entries unpacked into
+-- the given directory, except those whose targets are unsafe and those
+-- that a directory is in the way of.
+createLinks :: FilePath -> [(EntrySelector, ByteString)] -> IO ()
+
+#ifdef mingw32_HOST_OS
+isLink _ = False
+
+restorePermissions _ _ = return ()
+
+removeInTheWay _ = return ()
+
+createLinks _ _ = return ()
+#else
+isLink desc = fileType desc == 0o120000
+
+restorePermissions path desc =
+  when (fileType desc /= 0)
+    $ Unix.setFileMode path
+    $ Unix.toFileMode (edExternalFileAttrs desc) .&. 0o777
+
+removeInTheWay path = do
+  status <- tryIOError (Unix.getSymbolicLinkStatus path)
+  when (either (const False) (not . Unix.isDirectory) status) $
+    Unix.removeLink path
+
+createLinks dir links = do
+  root <- canonicalizePath dir
+  forM_ links $ \(s, raw) -> do
+    let path = dir </> unEntrySelector s
+    parent <- canonicalizePath (FP.takeDirectory path)
+    forM_ (safeLinkTarget root parent raw) $ \target -> do
+      removeInTheWay path
+      isDirectory <- doesDirectoryExist path
+      unless isDirectory (createFileLink target path)
+
+-- | The file type of the Unix mode that the external attributes of an
+-- entry record, 0 if they record none.
+fileType :: EntryDescription -> Word32
+fileType desc = shiftR (edExternalFileAttrs desc) 16 .&. 0o170000
+
+-- | The target of a link in the given directory inside the given directory
+-- into which an archive is unpacked, both canonical, unless the target
+-- reaches 'linkTargetLimit', it is not valid UTF-8, it is absolute, it has
+-- @..@ components after other components, or it does not lead to a path
+-- inside the latter directory.
+safeLinkTarget :: FilePath -> FilePath -> ByteString -> Maybe FilePath
+safeLinkTarget root parent raw = do
+  guard (B.length raw < linkTargetLimit)
+  target <- either (const Nothing) (Just . T.unpack) (T.decodeUtf8' raw)
+  guard (not (null target) && '\0' `notElem` target)
+  guard (FP.isRelative target)
+  guard (rootParts `isPrefixOf` parentParts)
+  let (ups, rest) =
+        span (== "..") (filter (/= ".") (FP.splitDirectories target))
+      depth = length parentParts - length rootParts
+  guard (".." `notElem` rest && length ups <= depth)
+  guard (depth - length ups + length rest > 0)
+  return target
+  where
+    rootParts = FP.splitDirectories root
+    parentParts = FP.splitDirectories parent
+#endif
 
 -- | Recursively list a directory. Do not return paths to empty directories.
 listDirRecur :: FilePath -> IO [FilePath]

@@ -1,5 +1,13 @@
 ## Unreleased
 
+* On Unix-like systems, `unpackInto` now restores the permissions that
+  archives record, except the set-user-ID, set-group-ID, and sticky bits,
+  and creates the symbolic links that they record, as `zip --symlinks`
+  does. A link whose target is absolute, does not lead to a path inside the
+  directory, or has `..` components after other components is skipped.
+  Files and links in the way of entries are replaced rather than written
+  through. [Issue 90](https://github.com/mrkkrp/zip/issues/90).
+
 * Editing an archive no longer resets the external file attributes, which
   hold Unix permissions, of the entries that it copies, and renaming an
   entry no longer drops the external file attributes set for it before the

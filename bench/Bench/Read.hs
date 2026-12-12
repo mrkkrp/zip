@@ -9,6 +9,7 @@ import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Primitive (stToPrim)
 import Control.Monad.ST (stToIO)
 import Control.Monad.Trans.Control (liftBaseWith, restoreM)
+import Data.Bits (shiftL)
 import Data.ByteString qualified as B
 import Data.Conduit (runConduitRes, (.|))
 import Data.Conduit.List qualified as CL
@@ -45,6 +46,8 @@ benchmarks =
           saveEntry s (dir </> ("entry-" <> show i)),
       reading "unpackInto" Deflate corpus $ \dir ->
         unpackInto (dir </> "unpacked"),
+      bench "unpackInto links" . withSetupWhnf withLinks $ \(dir, path) ->
+        nfIO (withArchive path (unpackInto (dir </> "unpacked"))),
       scanning "tiny archive" tinyEntries 100 $ do
         xs <- getEntries
         contents <- forM (M.keys xs) $ \s -> do
@@ -70,6 +73,16 @@ benchmarks =
     readingEntries m =
       reading ("getEntry " <> show m) m corpus $ \_ ->
         forM corpus (getEntry . fst)
+    -- Entries that record symbolic links to files in their directories.
+    withLinks = do
+      dir <- fresh "read unpackInto links"
+      path <-
+        archiveWith
+          (dir </> "archive.zip")
+          Store
+          (setExternalFileAttrs (shiftL 0o120777 16))
+          [(s, "data.txt") | (s, _) <- corpus]
+      return (dir, path)
     withComments = do
       dir <- fresh "read entry comments"
       archiveWith

@@ -40,6 +40,9 @@ import System.IO.Error (isDoesNotExistError)
 import System.IO.Temp
 import Test.Hspec
 import Test.QuickCheck hiding ((.&.))
+#ifndef mingw32_HOST_OS
+import System.Posix qualified as Unix
+#endif
 
 import Codec.Archive.Zip
 import Codec.Archive.Zip.CP437
@@ -1180,18 +1183,132 @@ packDirRecur'Spec =
             edExternalFileAttrs desc `shouldBe` magicFileAttrs
 
 unpackIntoSpec :: SpecWith FilePath
-unpackIntoSpec =
+unpackIntoSpec = do
   it "unpacks archive contents into directory" $ \path ->
     property $ \(EC m z) ->
       withSystemTempDirectory "zip-sandbox" $ \dir -> do
         createArchive path $ do
           z
+          -- Regular files, since what other modes do is tested below.
+          forEntries (setExternalFileAttrs (fromFileMode 0o644))
           commit
           unpackInto dir
         selectors <- listDirRecur dir >>= mapM mkEntrySelector
         let x = E.fromList selectors
             y = M.keysSet m
         E.difference x y `shouldBe` E.empty
+#ifndef mingw32_HOST_OS
+  it "restores permissions except setuid, setgid, and sticky bits" $
+    \path -> withSystemTempDirectory "zip-sandbox" $ \dir -> do
+      [a, b] <- mapM mkEntrySelector ["a", "b"]
+      createArchive path $ do
+        addEntry Store "foo" a
+        setExternalFileAttrs (fromFileMode 0o751) a
+        addEntry Store "bar" b
+        setExternalFileAttrs (fromFileMode 0o7755) b
+        commit
+        unpackInto dir
+      modeOf (dir </> "a") `shouldReturn` 0o751
+      modeOf (dir </> "b") `shouldReturn` 0o755
+  it "leaves permissions alone when the archive records none" $ \path ->
+    withSystemTempDirectory "zip-sandbox" $ \dir -> do
+      s <- mkEntrySelector "a"
+      createArchive path $ do
+        addEntry Store "foo" s
+        setExternalFileAttrs 0 s
+        commit
+        unpackInto dir
+      writeFile (dir </> "fresh") ""
+      fresh <- modeOf (dir </> "fresh")
+      modeOf (dir </> "a") `shouldReturn` fresh
+  it "creates symbolic links" $ \path ->
+    withSystemTempDirectory "zip-sandbox" $ \dir -> do
+      [file, link, link'] <-
+        mapM mkEntrySelector ["dir/file", "dir/link", "other/link"]
+      createArchive path $ do
+        addEntry Store "content" file
+        addLink "file" link
+        addLink "../dir/file" link'
+        commit
+        unpackInto dir
+      getSymbolicLinkTarget (dir </> "dir" </> "link") `shouldReturn` "file"
+      B.readFile (dir </> "other" </> "link") `shouldReturn` "content"
+  it "skips symbolic links whose targets are unsafe" $ \path ->
+    withSystemTempDirectory "zip-sandbox" $ \dir -> do
+      links <-
+        mapM mkEntrySelector ["abs", "up", "deep/up", "here", "bad", "long"]
+      createArchive path $ do
+        zipWithM_
+          addLink
+          [ "/etc/passwd",
+            "../outside/file",
+            "../../outside",
+            ".",
+            "\xff",
+            B.concat (replicate 2048 "a/")
+          ]
+          links
+        commit
+        unpackInto dir
+      -- The directory of a link is created before its target is checked.
+      listDirectory dir `shouldReturn` ["deep"]
+      listDirectory (dir </> "deep") `shouldReturn` []
+  it "skips symbolic links that lead out through other links" $ \path ->
+    withSystemTempDirectory "zip-sandbox" $ \dir -> do
+      [file, link, link'] <- mapM mkEntrySelector ["t/file", "sub/x", "l"]
+      createArchive path $ do
+        addEntry Store "content" file
+        addLink "../t" link
+        addLink "sub/x/../../y" link'
+        commit
+        unpackInto dir
+      listDirectory dir >>= (`shouldMatchList` ["sub", "t"])
+  it "skips symbolic links that lead out through earlier links" $ \path ->
+    withSystemTempDirectory "zip-sandbox" $ \dir -> do
+      [file, link, link'] <-
+        mapM mkEntrySelector ["a/file", "x/y/sub", "x/y/sub/l"]
+      createArchive path $ do
+        addEntry Store "content" file
+        addLink "../../a" link
+        commit
+        unpackInto dir
+        deleteEntry file
+        deleteEntry link
+        addLink "../../../q" link'
+        commit
+        unpackInto dir
+      listDirectory (dir </> "a") `shouldReturn` ["file"]
+  it "does not write through symbolic links" $ \path ->
+    withSystemTempDirectory "zip-sandbox" $ \dir -> do
+      [link, file] <- mapM mkEntrySelector ["a", "a/x"]
+      createArchive path $ do
+        addLink "b" link
+        addEntry Store "payload" file
+        commit
+        unpackInto dir
+      pathIsSymbolicLink (dir </> "a") `shouldReturn` False
+      B.readFile (dir </> "a" </> "x") `shouldReturn` "payload"
+      doesPathExist (dir </> "b") `shouldReturn` False
+  it "replaces files and symbolic links when unpacking again" $ \path ->
+    withSystemTempDirectory "zip-sandbox" $ \dir -> do
+      [a, b, c] <- mapM mkEntrySelector ["a", "b", "c"]
+      createArchive path $ do
+        addEntry Store "content" a
+        setExternalFileAttrs (fromFileMode 0o444) a
+        addLink "a" b
+        addLink "a" c
+        commit
+        unpackInto dir
+        unpackInto dir
+        deleteEntry c
+        addEntry Store "new" c
+        commit
+        unpackInto dir
+      B.readFile (dir </> "a") `shouldReturn` "content"
+      B.readFile (dir </> "b") `shouldReturn` "content"
+      pathIsSymbolicLink (dir </> "c") `shouldReturn` False
+      B.readFile (dir </> "c") `shouldReturn` "new"
+#endif
 
 ----------------------------------------------------------------------------
 -- Helpers
@@ -1232,6 +1349,20 @@ patchFile path sig offset f = do
   let i = B.length (fst (B.breakSubstring sig b)) + offset
   B.writeFile path $
     B.take i b <> B.singleton (f (B.index b i)) <> B.drop (i + 1) b
+
+#ifndef mingw32_HOST_OS
+-- | Add an entry that records a symbolic link with the given target, as
+-- @zip --symlinks@ does.
+addLink :: ByteString -> EntrySelector -> ZipArchive ()
+addLink target s = do
+  addEntry Store target s
+  setExternalFileAttrs (shiftL 0o120777 16) s
+
+-- | The permissions of a file, with the set-user-ID, set-group-ID, and
+-- sticky bits.
+modeOf :: FilePath -> IO Unix.FileMode
+modeOf path = (.&. 0o7777) . Unix.fileMode <$> Unix.getFileStatus path
+#endif
 
 withSandbox :: ActionWith FilePath -> IO ()
 withSandbox action = withSystemTempDirectory "zip-sandbox" $ \dir ->
