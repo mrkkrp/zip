@@ -7,7 +7,9 @@
 module Main (main) where
 
 import Control.Monad
+import Control.Monad.Base (liftBase)
 import Control.Monad.IO.Class
+import Control.Monad.Trans.Control (liftBaseWith, restoreM)
 import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -16,7 +18,7 @@ import Data.ByteString.Lazy qualified as LB
 import Data.Conduit qualified as C
 import Data.Conduit.List qualified as CL
 import Data.DList qualified as DList
-import Data.List (intercalate)
+import Data.List (intercalate, isInfixOf)
 import Data.Map (Map, (!))
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromJust)
@@ -60,6 +62,7 @@ main = hspec $ do
   describe "unEntrySelector" unEntrySelectorSpec
   describe "getEntryName" getEntryNameSpec
   describe "EntrySelector" entrySelectorSpec
+  describe "exceptions" exceptionsSpec
   describe "decodeCP437" decodeCP437Spec
   describe "fromFileMode" fromFileModeSpec
   describe "toMsDosTime" toMsDosTimeSpec
@@ -87,6 +90,7 @@ main = hspec $ do
     describe "undoArchiveChanges" undoArchiveChangesSpec
     describe "undoAll" undoAllSpec
     describe "consistency" consistencySpec
+    describe "packDirRecur" packDirRecurSpec
     describe "packDirRecur'" packDirRecur'Spec
     describe "unpackInto" unpackIntoSpec
 
@@ -262,6 +266,10 @@ mkEntrySelectorSpec = do
     it "rejects them" $ do
       let path = replicate 0x10000 'a'
       mkEntrySelector path `shouldThrow` isEntrySelectorException path
+  context "when paths have no segments" $
+    it "they are rejected" $ do
+      rejects "/"
+      rejects "//"
   context "when correct paths are passed" $
     it "adequately represents them" $ do
       accepts "foo"
@@ -287,6 +295,10 @@ entrySelectorSpec = do
       s <- mkEntrySelector "Foo/Bar.txt"
       s' <- mkEntrySelector "foo/bAR.TXT"
       s `shouldBe` s'
+  context "when entry selector is shown" $
+    it "looks like its path" $ do
+      s <- mkEntrySelector "foo/bar.txt"
+      show s `shouldBe` show ("foo" </> "bar.txt")
   context "when entry selectors are compared" $
     it "they are ordered by their case-folded path pieces" . property $
       forAll ((,) <$> selectorGen <*> selectorGen) $ \(s, s') ->
@@ -297,6 +309,25 @@ entrySelectorSpec = do
       maybe selectorGen return (mkEntrySelector (intercalate "/" pieces))
     foldedPieces =
       fmap (T.toCaseFold . T.pack) . FP.splitDirectories . unEntrySelector
+
+exceptionsSpec :: Spec
+exceptionsSpec = do
+  it "describe invalid entry selectors" $
+    show (InvalidEntrySelector "foo/")
+      `shouldBe` "Cannot build selector from \"foo/\""
+  it "describe missing entries" $ do
+    s <- mkEntrySelector "foo"
+    show (EntryDoesNotExist "bar.zip" s)
+      `shouldBe` "No such entry found: \"foo\" in \"bar.zip\""
+  it "describe parsing failures" $
+    show (ParsingFailed "bar.zip" "Unexpected end")
+      `shouldBe` "Parsing of archive structure failed: \n"
+        ++ "Unexpected end\nin \"bar.zip\""
+  it "describe unsupported compression methods" $
+    show (UnsupportedCompressionMethod BZip2)
+      `shouldBe` "Encountered a zipfile entry with BZip2 compression, but "
+        ++ "zip library does not support it or has been built without "
+        ++ "support for it."
 
 decodeCP437Spec :: Spec
 decodeCP437Spec = do
@@ -345,7 +376,7 @@ fromFileModeSpec =
 -- Primitive editing/querying actions
 
 zipArchiveSpec :: SpecWith FilePath
-zipArchiveSpec =
+zipArchiveSpec = do
   context "when primitive operations are performed" $
     it "they work" $ \path -> do
       n <- createArchive path $ do
@@ -353,6 +384,13 @@ zipArchiveSpec =
         forM_ [1 .. 10] $ \i -> modifyMutVar' var (+ i)
         readMutVar var
       n `shouldBe` 55
+  context "when actions run through MonadBaseControl" $
+    it "keeps their effects" $ \path -> do
+      s <- mkEntrySelector "foo"
+      createArchive path $ do
+        liftBase (return ())
+        liftBaseWith (\run -> run (addEntry Store "bar" s)) >>= restoreM
+      withArchive path entryContents `shouldReturn` M.singleton s "bar"
 
 createArchiveSpec :: SpecWith FilePath
 createArchiveSpec = do
@@ -365,6 +403,10 @@ createArchiveSpec = do
       B.writeFile path B.empty
       createArchive path (return ())
       B.readFile path `shouldNotReturn` B.empty
+  context "when called with a path to a directory" $
+    it "throws the exception of removing it" $ \path -> do
+      createDirectory path
+      createArchive path (return ()) `shouldThrow` anyIOException
 
 withArchiveSpec :: SpecWith FilePath
 withArchiveSpec = do
@@ -385,9 +427,50 @@ withArchiveSpec = do
         $ liftIO
         $ B.writeFile path B.empty
       B.readFile path `shouldNotReturn` emptyArchive
+  context "when a missing entry is requested" $
+    it "throws 'EntryDoesNotExist' exception" $ \path -> do
+      s <- mkEntrySelector "foo"
+      createArchive path (return ())
+      withArchive path (getEntry s)
+        `shouldThrow` (== EntryDoesNotExist path s)
+  context "when the archive spans several disks" $
+    it "throws 'ParsingFailed' exception" $ \path -> do
+      s <- mkEntrySelector "foo"
+      createArchive path (addEntry Store "bar" s)
+      patchFile path "PK\x05\x06" 4 (const 1)
+      withArchive path (return ())
+        `shouldThrow` isParsingFailedWith
+          path
+          "No support for multi-disk archives"
+  context "when an entry is compressed with an unknown method" $
+    it "skips it" $ \path -> do
+      [a, b] <- mapM mkEntrySelector ["a", "b"]
+      createArchive path (addEntry Store "foo" a >> addEntry Store "bar" b)
+      patchFile path "PK\x01\x02" 10 (const 99)
+      withArchive path entryContents `shouldReturn` M.singleton b "bar"
+  context "when the name of an entry is not valid UTF-8" $
+    it "skips it" $ \path -> do
+      [a, b] <- mapM mkEntrySelector ["ä", "ö"]
+      createArchive path (addEntry Store "foo" a >> addEntry Store "bar" b)
+      patchFile path "PK\x01\x02" 46 (const 0xff)
+      withArchive path entryContents `shouldReturn` M.singleton b "bar"
+  context "when the local header of an entry is corrupted" $
+    it "throws 'ParsingFailed' exception when it is read" $ \path -> do
+      s <- mkEntrySelector "foo"
+      createArchive path (addEntry Store "bar" s)
+      patchFile path "PK\x03\x04" 0 (const 0)
+      withArchive path (getEntry s)
+        `shouldThrow` isParsingFailedWith
+          path
+          "Expected signature 67324752, but got: 67324672"
 
 archiveCommentSpec :: SpecWith FilePath
 archiveCommentSpec = do
+  context "when comment contains a signature that the scan examines" $
+    it "rejects the signature and reads the comment" $ \path -> do
+      let comment = "PK\x05\x06 is the signature that ends an archive."
+      createArchive path (setArchiveComment comment)
+      withArchive path getArchiveComment `shouldReturn` Just comment
   context "when new archive is created" $
     it "returns no archive comment" $ \path ->
       createArchive path getArchiveComment `shouldReturn` Nothing
@@ -555,6 +638,17 @@ copyEntrySpec = do
       withArchive path (copyEntry vpath a b)
       withArchive path entryContents
         `shouldReturn` M.fromList [(b, "foo")]
+  context "when entry to copy does not exist" $
+    it "throws 'EntryDoesNotExist' and leaves no trace" $ \path -> do
+      let vpath = deriveVacant path
+      [a, b] <- mapM mkEntrySelector ["a", "b"]
+      createArchive vpath (return ())
+      createArchive path (addEntry Store "foo" a)
+      withArchive path (copyEntry vpath b b)
+        `shouldThrow` (== EntryDoesNotExist vpath b)
+      withArchive path entryContents `shouldReturn` M.singleton a "foo"
+      files <- listDirectory (FP.takeDirectory path)
+      files `shouldMatchList` [FP.takeFileName path, FP.takeFileName vpath]
   context "when entry is copied within the same archive" $
     it "keeps the original entry" $ \path -> do
       [a, b] <- mapM mkEntrySelector ["a", "b"]
@@ -681,6 +775,18 @@ entryCommentSpec = do
           commit
           edComment . (! s) <$> getEntries
         comment `shouldBe` Nothing
+  context "when pre-existing comment is deleted and set again" $
+    it "returns the new comment" $ \path ->
+      property $ \txt txt' s -> do
+        comment <- createArchive path $ do
+          addEntry Store "foo" s
+          setEntryComment txt s
+          commit
+          deleteEntryComment s
+          setEntryComment txt' s
+          commit
+          edComment . (! s) <$> getEntries
+        comment `shouldBe` Just txt'
 
 setModTimeSpec :: SpecWith FilePath
 setModTimeSpec = do
@@ -778,6 +884,20 @@ extraFieldSpec = do
             M.lookup n . edExtraField . (! s) <$> getEntries
           efield `shouldBe` Nothing
 
+  context "when two extra fields are added and one is deleted" $
+    it "keeps the other" $ \path ->
+      property $ \n n' b b' s ->
+        n /= 1 && n' /= 1 && n /= n' ==> do
+          efields <- createArchive path $ do
+            addEntry Store "foo" s
+            addExtraField n b s
+            addExtraField n' b' s
+            deleteExtraField n s
+            commit
+            edExtraField . (! s) <$> getEntries
+          (M.lookup n efields, M.lookup n' efields)
+            `shouldBe` (Nothing, Just b')
+
 setExternalFileAttrsSpec :: SpecWith FilePath
 setExternalFileAttrsSpec =
   context "when an external file attribute is added (after creation)" $
@@ -823,6 +943,29 @@ renameEntrySpec = do
         renameEntry c a
       withArchive path entryContents
         `shouldReturn` M.fromList [(a, "baz"), (b, "foo")]
+
+  context "when renaming after deleting a comment and an extra field" $
+    it "they stay deleted" $ \path ->
+      property $ \txt n b s s' ->
+        n /= 1 ==> do
+          desc <- createArchive path $ do
+            addEntry Store "foo" s
+            setEntryComment txt s
+            addExtraField n b s
+            commit
+            deleteEntryComment s
+            deleteExtraField n s
+            renameEntry s s'
+            commit
+            (! s') <$> getEntries
+          (edComment desc, M.lookup n (edExtraField desc))
+            `shouldBe` (Nothing, Nothing)
+  context "when renaming a missing entry" $
+    it "has no effect" $ \path -> do
+      [a, b, c] <- mapM mkEntrySelector ["a", "b", "c"]
+      createArchive path (addEntry Store "foo" a)
+      withArchive path (renameEntry b c)
+      withArchive path entryContents `shouldReturn` M.singleton a "foo"
 
 deleteEntrySpec :: SpecWith FilePath
 deleteEntrySpec = do
@@ -925,6 +1068,16 @@ consistencySpec =
       txt' `shouldBe` Just txt
       m' `shouldSatisfy` softEqMap m
 
+packDirRecurSpec :: SpecWith FilePath
+packDirRecurSpec =
+  it "skips what is neither a file nor a directory" $ \path ->
+    withSystemTempDirectory "zip-sandbox" $ \dir -> do
+      B.writeFile (dir </> "file") "foo"
+      createFileLink (dir </> "nowhere") (dir </> "broken-link")
+      s <- mkEntrySelector "file"
+      createArchive path (packDirRecur Store mkEntrySelector dir)
+      withArchive path entryContents `shouldReturn` M.singleton s "foo"
+
 packDirRecur'Spec :: SpecWith FilePath
 packDirRecur'Spec =
   it "packs arbitrary directory recursively" $ \path ->
@@ -977,6 +1130,13 @@ isEntrySelectorException path (InvalidEntrySelector p) = p == path
 
 -- | Check whether a given exception is 'ParsingFailed' exception with a
 -- specific path and error message inside.
+-- | Whether the exception is 'ParsingFailed' for the given path with a
+-- message that mentions the given text.
+isParsingFailedWith :: FilePath -> String -> ZipException -> Bool
+isParsingFailedWith path text (ParsingFailed path' msg) =
+  path == path' && text `isInfixOf` msg
+isParsingFailedWith _ _ _ = False
+
 isParsingFailed :: FilePath -> String -> ZipException -> Bool
 isParsingFailed path msg (ParsingFailed path' msg') =
   path == path' && msg == msg'
@@ -987,6 +1147,15 @@ isParsingFailed _ _ _ = False
 -- case to avoid contamination and it's unconditionally deleted after the
 -- test case finishes. The function returns a vacant file path in that
 -- directory.
+-- | Apply a function to the byte of a file at the given offset from the
+-- first occurrence of the given signature.
+patchFile :: FilePath -> ByteString -> Int -> (Word8 -> Word8) -> IO ()
+patchFile path sig offset f = do
+  b <- B.readFile path
+  let i = B.length (fst (B.breakSubstring sig b)) + offset
+  B.writeFile path $
+    B.take i b <> B.singleton (f (B.index b i)) <> B.drop (i + 1) b
+
 withSandbox :: ActionWith FilePath -> IO ()
 withSandbox action = withSystemTempDirectory "zip-sandbox" $ \dir ->
   action (dir </> "foo.zip")
