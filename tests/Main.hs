@@ -383,8 +383,9 @@ fromFileModeSpec =
     it "toFileMode . fromFileMode == id .&. 0x0fffff" . property $ \mode ->
       (toFileMode . fromFileMode) (fromIntegral mode)
         == fromIntegral (mode .&. (0x0fff :: Word16))
-    it "toFileMode == toFileMode . fromFileMode . toFileMode" . property $ \mode ->
-      toFileMode mode == (toFileMode . fromFileMode . toFileMode) mode
+    it "toFileMode == toFileMode . fromFileMode . toFileMode" . property
+      $ \mode ->
+        toFileMode mode == (toFileMode . fromFileMode . toFileMode) mode
 
 ----------------------------------------------------------------------------
 -- Primitive editing/querying actions
