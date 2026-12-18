@@ -39,7 +39,6 @@ import Data.Data (Data)
 import Data.Function (on)
 import Data.List (intercalate)
 import Data.Map (Map)
-import Data.Maybe (mapMaybe)
 import Data.Ord (comparing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -104,31 +103,31 @@ instance Show EntrySelector where
 -- This function can throw an 'EntrySelectorException'.
 mkEntrySelector :: MonadThrow m => FilePath -> m EntrySelector
 mkEntrySelector path =
-  let f x =
-        case filter (not . FP.isPathSeparator) x of
-          [] -> Nothing
-          xs -> Just xs
-      giveup = throwM (InvalidEntrySelector path)
-   in case mapMaybe f (FP.splitPath path) of
-        [] -> giveup
-        pieces ->
-          let selector =
-                EntrySelector
-                  { esName = T.pack (intercalate "/" pieces),
-                    esFolded =
-                      T.toCaseFold (T.pack (intercalate "\0" pieces))
-                  }
-              binLength = B.length . T.encodeUtf8 . getEntryName
-              rooted = any Windows.isPathSeparator (take 1 path)
-           in if Posix.isValid path
-                && Windows.isValid path
-                && not (Windows.hasDrive path || rooted)
-                && not (FP.hasTrailingPathSeparator path)
-                && ("." `notElem` pieces)
-                && (".." `notElem` pieces)
-                && binLength selector <= 0xffff
-                then return selector
-                else giveup
+  if isPortable
+    && not hasDriveOrRoot
+    && not (FP.hasTrailingPathSeparator path)
+    && ("." `notElem` pieces)
+    && (".." `notElem` pieces)
+    && isBackslashFree selector
+    && binLength selector <= 0xffff
+    then pure selector
+    else throwM (InvalidEntrySelector path)
+  where
+    isPortable =
+      Posix.isValid path
+        && Windows.isValid path
+    hasDriveOrRoot =
+      Windows.hasDrive path
+        || Posix.isDrive path
+        || any Windows.isPathSeparator (take 1 path)
+    pieces = FP.splitDirectories path
+    selector =
+      EntrySelector
+        { esName = T.pack (intercalate "/" pieces),
+          esFolded = T.toCaseFold (T.pack (intercalate "\0" pieces))
+        }
+    isBackslashFree = not . T.elem '\\' . getEntryName
+    binLength = B.length . T.encodeUtf8 . getEntryName
 
 -- | Restore a relative path from 'EntrySelector'. Every 'EntrySelector'
 -- corresponds to a 'FilePath'.
