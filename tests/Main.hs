@@ -262,6 +262,17 @@ mkEntrySelectorSpec = do
       rejects "c:\\foo"
       rejects "\\foo"
       rejects "\\\\server\\share\\foo"
+#ifdef mingw32_HOST_OS
+  context "when paths with a backslash in the middle are passed" $
+    it "takes backslashes for path separators" $ do
+      s <- mkEntrySelector "foo\\bar"
+      getEntryName s `shouldBe` "foo/bar"
+#else
+  context "when paths with a backslash in the middle are passed" $
+    it "they are rejected" $ do
+      rejects "foo\\bar"
+      rejects "foo/bar\\baz"
+#endif
   context "when paths with trailing path separator are passed" $
     it "they are rejected" $ do
       rejects "foo/"

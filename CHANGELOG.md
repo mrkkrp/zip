@@ -1,3 +1,13 @@
+## Unreleased
+
+* On Unix-like systems, `mkEntrySelector` now rejects paths with a
+  backslash. Previously, it kept backslashes in entry names, where archive
+  tools on Windows take them for path separators. On Windows, backslashes
+  are path separators, as before. Entries with backslashes in their names
+  are skipped when an archive is read on Unix-like systems, as entries
+  with other invalid names are. [Issue
+  165](https://github.com/mrkkrp/zip/issues/165).
+
 ## Zip 2.4.0
 
 * On Unix-like systems, `unpackInto` now restores the permissions that
