@@ -3,9 +3,10 @@
 * On Unix-like systems, `mkEntrySelector` now rejects paths with a
   backslash. Previously, it kept backslashes in entry names, where archive
   tools on Windows take them for path separators. On Windows, backslashes
-  are path separators, as before. Entries with backslashes in their names
-  are skipped when an archive is read on Unix-like systems, as entries
-  with other invalid names are. [Issue
+  are path separators, as before. When an archive is read, backslashes in
+  entry names are now taken for slashes on every platform, since some
+  archivers separate path components with them, although the
+  specification does not allow that. [Issue
   165](https://github.com/mrkkrp/zip/issues/165).
 
 ## Zip 2.4.0
