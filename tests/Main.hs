@@ -508,6 +508,20 @@ withArchiveSpec = do
       createArchive path (addEntry Store "foo" a >> addEntry Store "bar" b)
       patchFile path "PK\x01\x02" 46 (const 0xff)
       withArchive path entryContents `shouldReturn` M.singleton b "bar"
+  context "when the name of an entry has a backslash" $
+    it "takes it for a path separator" $ \path -> do
+      s <- mkEntrySelector "foo/bar"
+      createArchive path (addEntry Store "baz" s)
+      patchFile path "PK\x01\x02" 49 (const 0x5c)
+      withArchive path entryContents `shouldReturn` M.singleton s "baz"
+  context "when a backslash follows a double dot in the name of an entry" $
+    it "skips it" $ \path -> do
+      [a, b] <- mapM mkEntrySelector ["aa/foo", "b"]
+      createArchive path (addEntry Store "foo" a >> addEntry Store "bar" b)
+      patchFile path "PK\x01\x02" 46 (const 0x2e)
+      patchFile path "PK\x01\x02" 47 (const 0x2e)
+      patchFile path "PK\x01\x02" 48 (const 0x5c)
+      withArchive path entryContents `shouldReturn` M.singleton b "bar"
   context "when the local header of an entry is corrupted" $
     it "throws 'ParsingFailed' exception when it is read" $ \path -> do
       s <- mkEntrySelector "foo"

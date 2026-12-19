@@ -830,7 +830,10 @@ getCDHeader = do
                 edExtraField = extraField,
                 edExternalFileAttrs = externalFileAttrs
               }
-       in return $ (,desc) <$> (fileName >>= mkEntrySelector . T.unpack)
+       in return $ (,desc) <$> (fileName >>= mkEntrySelector . toPath)
+  where
+    -- Some archivers separate path components with backslashes.
+    toPath = T.unpack . T.replace (T.singleton '\\') (T.singleton '/')
 
 -- | Parse an extra-field.
 getExtraField :: Get (Word16, ByteString)
