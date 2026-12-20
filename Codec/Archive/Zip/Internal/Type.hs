@@ -17,6 +17,7 @@ module Codec.Archive.Zip.Internal.Type
     mkEntrySelector,
     unEntrySelector,
     getEntryName,
+    Portability (..),
     EntrySelectorException (..),
 
     -- * Entry description
@@ -50,6 +51,11 @@ import Numeric.Natural
 import System.FilePath qualified as FP
 import System.FilePath.Posix qualified as Posix
 import System.FilePath.Windows qualified as Windows
+
+-- | Represents portability constraints, which allows encoding
+-- portability information in the type system using @DataKinds@.
+data Portability = Portable | PosixOnly | WindowsOnly
+  deriving (Eq, Show)
 
 ----------------------------------------------------------------------------
 -- Entry selector
