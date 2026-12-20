@@ -1,4 +1,5 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 
 -- |
@@ -17,6 +18,7 @@ module Codec.Archive.Zip.Internal.Type
     mkEntrySelector,
     unEntrySelector,
     getEntryName,
+    EntrySelectorPfm,
     Portability (..),
     EntrySelectorException (..),
 
@@ -74,7 +76,13 @@ data Portability = Portable | PosixOnly | WindowsOnly
 -- inside the archive for compatibility with Unix-like operating systems (as
 -- recommended in the specification). On the other hand, it can be rendered
 -- as an ordinary relative file path in OS-specific format when needed.
-data EntrySelector = EntrySelector
+type EntrySelector = EntrySelectorPfm 'Portable
+
+-- | This data type underlies `EntrySelector`, but records platform
+-- compatibility information in the form of a phantom type parameter.
+-- This prevents selectors with different platform compatibility
+-- constraints from being combined in the same archive.
+data EntrySelectorPfm (p :: Portability) = EntrySelector
   { -- | Path pieces of the relative path inside the archive separated by
     -- forward slashes
     esName :: !Text,
@@ -83,13 +91,13 @@ data EntrySelector = EntrySelector
     esFolded :: !Text
   }
 
-instance Eq EntrySelector where
+instance Eq (EntrySelectorPfm p) where
   (==) = (==) `on` esFolded
 
-instance Ord EntrySelector where
+instance Ord (EntrySelectorPfm p) where
   compare = comparing esFolded
 
-instance Show EntrySelector where
+instance Show (EntrySelectorPfm p) where
   show = show . unEntrySelector
 
 -- | Create an 'EntrySelector' from a 'FilePath'. To avoid problems with
@@ -107,7 +115,7 @@ instance Show EntrySelector where
 --       than 65535 bytes
 --
 -- This function can throw an 'EntrySelectorException'.
-mkEntrySelector :: MonadThrow m => FilePath -> m EntrySelector
+mkEntrySelector :: MonadThrow m => FilePath -> m (EntrySelectorPfm p)
 mkEntrySelector path =
   if isPortable
     && not hasDriveOrRoot
@@ -137,13 +145,13 @@ mkEntrySelector path =
 
 -- | Restore a relative path from 'EntrySelector'. Every 'EntrySelector'
 -- corresponds to a 'FilePath'.
-unEntrySelector :: EntrySelector -> FilePath
+unEntrySelector :: EntrySelectorPfm p -> FilePath
 unEntrySelector =
   FP.joinPath . fmap T.unpack . T.split (== '/') . esName
 
 -- | Get an entry name in the form that is suitable for writing to a file
 -- header, given an 'EntrySelector'.
-getEntryName :: EntrySelector -> Text
+getEntryName :: EntrySelectorPfm p -> Text
 getEntryName = esName
 
 -- | The problems you can have with an 'EntrySelector'.

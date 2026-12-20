@@ -1,7 +1,9 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 {-# OPTIONS_GHC -fno-warn-orphans #-}
 
 module Main (main) where
@@ -305,13 +307,13 @@ unEntrySelectorSpec :: Spec
 unEntrySelectorSpec =
   context "when entry selector exists" $
     it "has corresponding path" . property $ \s ->
-      not . null . unEntrySelector $ s
+      not . null . unEntrySelector @Portable $ s
 
 getEntryNameSpec :: Spec
 getEntryNameSpec =
   context "when entry selector exists" $
     it "has corresponding representation" . property $ \s ->
-      not . T.null . getEntryName $ s
+      not . T.null . getEntryName @Portable $ s
 
 entrySelectorSpec :: Spec
 entrySelectorSpec = do
