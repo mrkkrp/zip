@@ -83,6 +83,7 @@ module Codec.Archive.Zip
     getEntryName,
     EntrySelectorPfm,
     Portability (..),
+    Platform (..),
     EntrySelectorException (..),
 
     -- ** Entry description

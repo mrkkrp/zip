@@ -20,6 +20,7 @@ module Codec.Archive.Zip.Internal.Type
     getEntryName,
     EntrySelectorPfm,
     Portability (..),
+    Platform (..),
     EntrySelectorException (..),
 
     -- * Entry description
@@ -43,6 +44,7 @@ import Data.Function (on)
 import Data.List (intercalate)
 import Data.Map (Map)
 import Data.Ord (comparing)
+import Data.Proxy
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
@@ -58,6 +60,44 @@ import System.FilePath.Windows qualified as Windows
 -- portability information in the type system using @DataKinds@.
 data Portability = Portable | PosixOnly | WindowsOnly
   deriving (Eq, Show)
+
+class Platform (pfm :: Portability) where
+  platform :: proxy pfm -> Portability
+
+instance Platform Portable where
+  platform _ = Portable
+
+instance Platform PosixOnly where
+  platform _ = PosixOnly
+
+instance Platform WindowsOnly where
+  platform _ = WindowsOnly
+
+-- | Is this path valid and portable on the desired platforms?
+isValidPath :: Portability -> FilePath -> Bool
+isValidPath pfm path =
+  (pfm == WindowsOnly || Posix.isValid path)
+    && (pfm == PosixOnly || Windows.isValid path)
+
+-- | Does this path begin with a Windows drive or a filesystem root?
+hasDriveOrRoot :: Portability -> FilePath -> Bool
+hasDriveOrRoot PosixOnly path = Posix.hasDrive path
+hasDriveOrRoot WindowsOnly path =
+  Windows.hasDrive path
+    || any Windows.isPathSeparator (take 1 path)
+hasDriveOrRoot Portable path =
+  hasDriveOrRoot PosixOnly path
+    || hasDriveOrRoot WindowsOnly path
+
+-- | Split a path into its component pieces. If the portability is
+-- `PosixOnly` or `WindowsOnly`, then we assume the input is a POSIX
+-- file path or Windows file path respectively. If the portability is
+-- `Portable`, we parse the path according to the local platform
+-- defaults.
+splitDirectories :: Portability -> FilePath -> [FilePath]
+splitDirectories Portable = FP.splitDirectories
+splitDirectories PosixOnly = Posix.splitDirectories
+splitDirectories WindowsOnly = Windows.splitDirectories
 
 ----------------------------------------------------------------------------
 -- Entry selector
