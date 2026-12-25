@@ -63,7 +63,7 @@ ffffffff = 0xffffffff
 -- of data locally is problematic and even more problematic on CI.
 main :: IO ()
 main = hspec $ do
-  describe "mkEntrySelector" mkEntrySelectorSpec
+  describe "mkEntrySelectorPfm" mkEntrySelectorPfmSpec
   describe "unEntrySelector" unEntrySelectorSpec
   describe "getEntryName" getEntryNameSpec
   describe "EntrySelector" entrySelectorSpec
@@ -246,62 +246,95 @@ instance Show (ZipArchive a) where
 ----------------------------------------------------------------------------
 -- Pure operations and periphery
 
-mkEntrySelectorSpec :: Spec
-mkEntrySelectorSpec = do
-  let rejects x =
-        mkEntrySelector x `shouldThrow` isEntrySelectorException x
-      accepts x = do
-        s <- mkEntrySelector x
-        getEntryName s `shouldBe` T.pack x
-  context "when absolute paths are passed" $
-    it "they are rejected" $
-      property $ \(RelPath x) ->
-        rejects ('/' : x)
-  context "when paths with a drive or a backslash at the start are passed" $
-    it "they are rejected" $ do
-      rejects "c:foo"
-      rejects "c:/foo"
-      rejects "c:\\foo"
-      rejects "\\foo"
-      rejects "\\\\server\\share\\foo"
+mkEntrySelectorPfmSpec :: Spec
+mkEntrySelectorPfmSpec = do
+  describe "Portable" $ do
+    let rejects x =
+          mkEntrySelector x `shouldThrow` isEntrySelectorException x
+        accepts x = do
+          s <- mkEntrySelector x
+          getEntryName s `shouldBe` T.pack x
+    context "when absolute paths are passed" $
+      it "they are rejected" $
+        property $ \(RelPath x) ->
+          rejects ('/' : x)
+    context "when paths with a drive or a backslash at the start are passed" $
+      it "they are rejected" $ do
+        rejects "c:foo"
+        rejects "c:/foo"
+        rejects "c:\\foo"
+        rejects "\\foo"
+        rejects "\\\\server\\share\\foo"
 #ifdef mingw32_HOST_OS
-  context "when paths with a backslash in the middle are passed" $
-    it "takes backslashes for path separators" $ do
-      s <- mkEntrySelector "foo\\bar"
-      getEntryName s `shouldBe` "foo/bar"
+    context "when paths with a backslash in the middle are passed" $
+      it "takes backslashes for path separators" $ do
+        s <- mkEntrySelector "foo\\bar"
+        getEntryName s `shouldBe` "foo/bar"
 #else
-  context "when paths with a backslash in the middle are passed" $
-    it "they are rejected" $ do
-      rejects "foo\\bar"
-      rejects "foo/bar\\baz"
+    context "when paths with a backslash in the middle are passed" $
+      it "they are rejected" $ do
+        rejects "foo\\bar"
+        rejects "foo/bar\\baz"
 #endif
-  context "when paths with trailing path separator are passed" $
-    it "they are rejected" $ do
-      rejects "foo/"
-      rejects "foo/bar/"
-  context "when paths with dot as path segment are passed" $
-    it "they are rejected" $ do
-      rejects "./foo/bar"
-      rejects "foo/./bar"
-      rejects "foo/bar/."
-  context "when paths with double dot as path segment are passed" $
-    it "they are rejected" $ do
-      rejects "../foo/bar"
-      rejects "foo/../bar"
-      rejects "foo/bar/.."
-  context "when too long paths are passed" $
-    it "rejects them" $ do
-      let path = replicate 0x10000 'a'
-      mkEntrySelector path `shouldThrow` isEntrySelectorException path
-  context "when paths have no segments" $
-    it "they are rejected" $ do
-      rejects "/"
-      rejects "//"
-  context "when correct paths are passed" $
-    it "adequately represents them" $ do
-      accepts "foo"
-      accepts "one/two/three"
-      accepts "something.txt"
+    context "when paths with trailing path separator are passed" $
+      it "they are rejected" $ do
+        rejects "foo/"
+        rejects "foo/bar/"
+    context "when paths with dot as path segment are passed" $
+      it "they are rejected" $ do
+        rejects "./foo/bar"
+        rejects "foo/./bar"
+        rejects "foo/bar/."
+    context "when paths with double dot as path segment are passed" $
+      it "they are rejected" $ do
+        rejects "../foo/bar"
+        rejects "foo/../bar"
+        rejects "foo/bar/.."
+    context "when too long paths are passed" $
+      it "rejects them" $ do
+        let path = replicate 0x10000 'a'
+        mkEntrySelector path `shouldThrow` isEntrySelectorException path
+    context "when paths have no segments" $
+      it "they are rejected" $ do
+        rejects "/"
+        rejects "//"
+    context "when correct paths are passed" $
+      it "adequately represents them" $ do
+        accepts "foo"
+        accepts "one/two/three"
+        accepts "something.txt"
+
+  describe "PosixOnly" $ do
+    let rejects x =
+          mkEntrySelectorPfm @PosixOnly x
+            `shouldThrow` isEntrySelectorException x
+        accepts x = do
+          s <- mkEntrySelectorPfm @PosixOnly x
+          getEntryName s `shouldBe` T.pack x
+
+    it "rejects paths containing backslashes" $ do
+      rejects "a\\b\\c"
+      rejects "one/two\\three"
+    it "allows characters forbidden in Windows paths" $ do
+      accepts "foo?"
+      accepts "foo*"
+      accepts "foo:"
+
+  describe "WindowsOnly" $ do
+    let rejects x =
+          mkEntrySelectorPfm @WindowsOnly x
+            `shouldThrow` isEntrySelectorException x
+        accepts x y = do
+          s <- mkEntrySelectorPfm @WindowsOnly x
+          getEntryName s `shouldBe` T.pack y
+
+    it "treats backslashes as separators" $ do
+      accepts "a\\b\\c" "a/b/c"
+      accepts "one/two\\three" "one/two/three"
+    it "rejects characters forbidden in Windows paths" $ do
+      rejects "foo?"
+      rejects "foo*"
+      rejects "foo:"
 
 unEntrySelectorSpec :: Spec
 unEntrySelectorSpec =
