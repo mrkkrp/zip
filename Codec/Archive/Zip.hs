@@ -1,4 +1,5 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
@@ -248,7 +249,7 @@ data ZipState = ZipState
     -- | Info about the whole archive
     zsArchive :: ArchiveDescription,
     -- | Pending actions
-    zsActions :: Seq I.PendingAction
+    zsActions :: Seq (I.PendingAction 'Portable)
   }
 
 -- | Create a new archive given its location and an action that describes
@@ -741,17 +742,19 @@ getFilePath :: ZipArchive FilePath
 getFilePath = ZipArchive (gets zsFilePath)
 
 -- | Get the collection of pending actions.
-getPending :: ZipArchive (Seq I.PendingAction)
+getPending :: ZipArchive (Seq (I.PendingAction 'Portable))
 getPending = ZipArchive (gets zsActions)
 
 -- | Modify the collection of pending actions.
-modifyActions :: (Seq I.PendingAction -> Seq I.PendingAction) -> ZipArchive ()
+modifyActions ::
+  (Seq (I.PendingAction 'Portable) -> Seq (I.PendingAction 'Portable)) ->
+  ZipArchive ()
 modifyActions f = ZipArchive (modify g)
   where
     g st = st{zsActions = f (zsActions st)}
 
 -- | Add a new action to the list of pending actions.
-addPending :: I.PendingAction -> ZipArchive ()
+addPending :: I.PendingAction 'Portable -> ZipArchive ()
 addPending a = modifyActions (|> a)
 
 -- | The limit on the length of the targets of links that 'unpackInto'
