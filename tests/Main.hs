@@ -66,7 +66,7 @@ main = hspec $ do
   describe "mkEntrySelectorPfm" mkEntrySelectorPfmSpec
   describe "unEntrySelector" unEntrySelectorSpec
   describe "getEntryName" getEntryNameSpec
-  describe "EntrySelector" entrySelectorSpec
+  describe "EntrySelectorPfm" entrySelectorPfmSpec
   describe "exceptions" exceptionsSpec
   describe "decodeCP437" decodeCP437Spec
   describe "fromFileMode" fromFileModeSpec
@@ -348,27 +348,50 @@ getEntryNameSpec =
     it "has corresponding representation" . property $ \s ->
       not . T.null . getEntryName @Portable $ s
 
-entrySelectorSpec :: Spec
-entrySelectorSpec = do
-  context "when entry selectors differ only in case" $
-    it "they are equal" $ do
-      s <- mkEntrySelector "Foo/Bar.txt"
-      s' <- mkEntrySelector "foo/bAR.TXT"
-      s `shouldBe` s'
-  context "when entry selector is shown" $
-    it "looks like its path" $ do
-      s <- mkEntrySelector "foo/bar.txt"
-      show s `shouldBe` show ("foo" </> "bar.txt")
-  context "when entry selectors are compared" $
-    it "they are ordered by their case-folded path pieces" . property $
-      forAll ((,) <$> selectorGen <*> selectorGen) $ \(s, s') ->
-        compare s s' `shouldBe` comparing foldedPieces s s'
+entrySelectorPfmSpec :: Spec
+entrySelectorPfmSpec = do
+  describe "Portable" $ do
+    context "when entry selectors differ only in case" $
+      it "they are equal" $ do
+        s <- mkEntrySelector "Foo/Bar.txt"
+        s' <- mkEntrySelector "foo/bAR.TXT"
+        s `shouldBe` s'
+    context "when entry selector is shown" $
+      it "looks like its path" $ do
+        s <- mkEntrySelector "foo/bar.txt"
+        show s `shouldBe` show ("foo" </> "bar.txt")
+    context "when entry selectors are compared" $
+      it "they are ordered by their case-folded path pieces" . property $
+        forAll ((,) <$> selectorGen @Portable <*> selectorGen) $ \(s, s') ->
+          compare s s' `shouldBe` comparing foldedPieces s s'
+
+  describe "PosixOnly" $ do
+    context "when entry selectors differ only in case" $ do
+      it "they are not equal" $ do
+        s <- mkEntrySelectorPfm @PosixOnly "Foo/Bar.txt"
+        s' <- mkEntrySelectorPfm @PosixOnly "foo/bAR.TXT"
+        s `shouldNotBe` s'
+      it "they are ordered by their split path pieces" . property $
+        forAll ((,) <$> selectorGen @PosixOnly <*> selectorGen) $ \(s, s') ->
+          compare s s' `shouldBe` comparing splitPieces s s'
+
+  describe "WindowsOnly" $ do
+    context "when entry selectors differ only in case" $ do
+      it "they are equal" $ do
+        s <- mkEntrySelectorPfm @WindowsOnly "Foo/Bar.txt"
+        s' <- mkEntrySelectorPfm @WindowsOnly "foo/bAR.TXT"
+        s `shouldBe` s'
+    context "when entry selectors are compared" $
+      it "they are ordered by their case-folded path pieces" . property $
+        forAll ((,) <$> selectorGen @WindowsOnly <*> selectorGen) $ \(s, s') ->
+          compare s s' `shouldBe` comparing foldedPieces s s'
   where
+    selectorGen :: Platform p => Gen (EntrySelectorPfm p)
     selectorGen = do
       pieces <- listOf1 (listOf1 (elements "aAb -!"))
-      maybe selectorGen return (mkEntrySelector (intercalate "/" pieces))
-    foldedPieces =
-      fmap (T.toCaseFold . T.pack) . FP.splitDirectories . unEntrySelector
+      maybe selectorGen return (mkEntrySelectorPfm (intercalate "/" pieces))
+    splitPieces = fmap T.pack . FP.splitDirectories . unEntrySelector
+    foldedPieces = fmap T.toCaseFold . splitPieces
 
 exceptionsSpec :: Spec
 exceptionsSpec = do
