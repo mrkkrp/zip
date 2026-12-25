@@ -101,9 +101,12 @@ module Codec.Archive.Zip
 
     -- * Archive monad
     ZipArchive,
+    ZipArchivePfm,
     ZipState,
     createArchive,
     withArchive,
+    createArchivePfm,
+    withArchivePfm,
 
     -- * Retrieving information
     getEntries,
@@ -206,8 +209,11 @@ import Codec.Archive.Zip.Unix qualified as Unix
 -- archives. It's intentionally opaque and not a monad transformer to limit
 -- the actions that can be performed in it to those provided by this module
 -- and their combinations.
-newtype ZipArchive a = ZipArchive
-  { unZipArchive :: StateT ZipState IO a
+type ZipArchive = ZipArchivePfm 'Portable
+
+-- | Portable generalization of 'ZipArchive'.
+newtype ZipArchivePfm (p :: Portability) a = ZipArchive
+  { unZipArchive :: StateT (ZipState p) IO a
   }
   deriving
     ( Functor,
@@ -220,17 +226,17 @@ newtype ZipArchive a = ZipArchive
     )
 
 -- | @since 2.3.0
-instance PrimMonad ZipArchive where
-  type PrimState ZipArchive = RealWorld
+instance PrimMonad (ZipArchivePfm p) where
+  type PrimState (ZipArchivePfm p) = RealWorld
   primitive = liftIO . primitive
 
 -- | @since 0.2.0
-instance MonadBase IO ZipArchive where
+instance MonadBase IO (ZipArchivePfm p) where
   liftBase = liftIO
 
 -- | @since 0.2.0
-instance MonadBaseControl IO ZipArchive where
-  type StM ZipArchive a = (a, ZipState)
+instance MonadBaseControl IO (ZipArchivePfm p) where
+  type StM (ZipArchivePfm p) a = (a, ZipState p)
   liftBaseWith f = ZipArchive . StateT $ \s ->
     (,s) <$> f (flip runStateT s . unZipArchive)
   {-# INLINEABLE liftBaseWith #-}
@@ -241,15 +247,15 @@ instance MonadBaseControl IO ZipArchive where
 -- exported for use with 'MonadBaseControl' methods, you can't look inside.
 --
 -- @since 0.2.0
-data ZipState = ZipState
+data ZipState (p :: Portability) = ZipState
   { -- | Path to zip archive
     zsFilePath :: FilePath,
     -- | Actual collection of entries
-    zsEntries :: Map EntrySelector EntryDescription,
+    zsEntries :: Map (EntrySelectorPfm p) EntryDescription,
     -- | Info about the whole archive
     zsArchive :: ArchiveDescription,
     -- | Pending actions
-    zsActions :: Seq (I.PendingAction 'Portable)
+    zsActions :: Seq (I.PendingAction p)
   }
 
 -- | Create a new archive given its location and an action that describes
@@ -263,7 +269,16 @@ createArchive ::
   -- | Actions that create the archive's content
   ZipArchive a ->
   m a
-createArchive path m = liftIO $ do
+createArchive = createArchivePfm
+
+createArchivePfm ::
+  (Platform p, MonadIO m) =>
+  -- | Location of the archive file to create
+  FilePath ->
+  -- | Actions that create the archive's content
+  ZipArchivePfm p a ->
+  m a
+createArchivePfm path m = liftIO $ do
   apath <- makeAbsolute path
   ignoringAbsence (removeFile apath)
   let st =
@@ -312,7 +327,16 @@ withArchive ::
   -- | Actions on that archive
   ZipArchive a ->
   m a
-withArchive path m = liftIO $ do
+withArchive = withArchivePfm
+
+withArchivePfm ::
+  (Platform p, MonadIO m) =>
+  -- | Location of the archive to work with
+  FilePath ->
+  -- | Actions on that archive
+  ZipArchivePfm p a ->
+  m a
+withArchivePfm path m = liftIO $ do
   apath <- canonicalizePath path
   (desc, entries) <- liftIO (I.scanArchive apath)
   let st =
@@ -336,21 +360,21 @@ withArchive path m = liftIO $ do
 -- Please note that the returned value only reflects the current contents of
 -- the archive in the file system; non-committed actions are not reflected,
 -- see 'commit' for more information.
-getEntries :: ZipArchive (Map EntrySelector EntryDescription)
+getEntries :: ZipArchivePfm p (Map (EntrySelectorPfm p) EntryDescription)
 getEntries = ZipArchive (gets zsEntries)
 
 -- | Check whether the specified entry exists in the archive. This is a
 -- simple shortcut defined as:
 --
 -- > doesEntryExist s = M.member s <$> getEntries
-doesEntryExist :: EntrySelector -> ZipArchive Bool
+doesEntryExist :: EntrySelectorPfm p -> ZipArchivePfm p Bool
 doesEntryExist s = M.member s <$> getEntries
 
 -- | Get 'EntryDescription' for a specified entry. This is a simple shortcut
 -- defined as:
 --
 -- > getEntryDesc s = M.lookup s <$> getEntries
-getEntryDesc :: EntrySelector -> ZipArchive (Maybe EntryDescription)
+getEntryDesc :: EntrySelectorPfm p -> ZipArchivePfm p (Maybe EntryDescription)
 getEntryDesc s = M.lookup s <$> getEntries
 
 -- | Get contents of a specific archive entry as a strict 'ByteString'. It's
@@ -360,9 +384,9 @@ getEntryDesc s = M.lookup s <$> getEntries
 -- Throws: 'EntryDoesNotExist'.
 getEntry ::
   -- | Selector that identifies archive entry
-  EntrySelector ->
+  EntrySelectorPfm p ->
   -- | Contents of the entry
-  ZipArchive ByteString
+  ZipArchivePfm p ByteString
 getEntry s = sourceEntry s (mconcat <$> CL.consume)
 
 -- | Get an entry source.
@@ -373,8 +397,8 @@ getEntry s = sourceEntry s (mconcat <$> CL.consume)
 getEntrySource ::
   (PrimMonad m, MonadThrow m, MonadResource m) =>
   -- | Selector that identifies archive entry
-  EntrySelector ->
-  ZipArchive (ConduitT () ByteString m ())
+  EntrySelectorPfm p ->
+  ZipArchivePfm p (ConduitT () ByteString m ())
 getEntrySource s = do
   path <- getFilePath
   mdesc <- M.lookup s <$> getEntries
@@ -387,11 +411,11 @@ getEntrySource s = do
 -- Throws: 'EntryDoesNotExist'.
 sourceEntry ::
   -- | Selector that identifies the archive entry
-  EntrySelector ->
+  EntrySelectorPfm p ->
   -- | Sink where to stream entry contents
   ConduitT ByteString Void (ResourceT IO) a ->
   -- | Contents of the entry (if found)
-  ZipArchive a
+  ZipArchivePfm p a
 sourceEntry s sink = do
   src <- getEntrySource s
   (liftIO . C.runConduitRes) (src .| sink)
@@ -401,10 +425,10 @@ sourceEntry s sink = do
 -- Throws: 'EntryDoesNotExist'.
 saveEntry ::
   -- | Selector that identifies the archive entry
-  EntrySelector ->
+  EntrySelectorPfm p ->
   -- | Where to save the file
   FilePath ->
-  ZipArchive ()
+  ZipArchivePfm p ()
 saveEntry s path = do
   sourceEntry s (CB.sinkFile path)
   med <- getEntryDesc s
@@ -417,9 +441,9 @@ saveEntry s path = do
 -- Throws: 'EntryDoesNotExist'.
 checkEntry ::
   -- | Selector that identifies the archive entry
-  EntrySelector ->
+  EntrySelectorPfm p ->
   -- | Is the entry intact?
-  ZipArchive Bool
+  ZipArchivePfm p Bool
 checkEntry s = do
   calculated <- sourceEntry s I.crc32Sink
   given <- edCRC32 . (! s) <$> getEntries
@@ -437,7 +461,7 @@ checkEntry s = do
 -- absolute, does not lead to a path inside the directory, or has @..@
 -- components after other components, which could lead out through other
 -- links, is skipped.
-unpackInto :: FilePath -> ZipArchive ()
+unpackInto :: FilePath -> ZipArchivePfm p ()
 unpackInto dir' = do
   entries <- getEntries
   unless (null entries) $ do
@@ -463,11 +487,11 @@ unpackInto dir' = do
       createLinks dir links
 
 -- | Get the archive comment.
-getArchiveComment :: ZipArchive (Maybe Text)
+getArchiveComment :: ZipArchivePfm p (Maybe Text)
 getArchiveComment = adComment <$> getArchiveDescription
 
 -- | Get the archive description record.
-getArchiveDescription :: ZipArchive ArchiveDescription
+getArchiveDescription :: ZipArchivePfm p ArchiveDescription
 getArchiveDescription = ZipArchive (gets zsArchive)
 
 ----------------------------------------------------------------------------
@@ -480,8 +504,8 @@ addEntry ::
   -- | Entry contents
   ByteString ->
   -- | Name of the entry to add
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 addEntry t b s = addPending (I.StrictEntry t b s)
 
 -- | Stream data from the specified source to an archive entry.
@@ -491,8 +515,8 @@ sinkEntry ::
   -- | Source of entry contents
   ConduitT () ByteString (ResourceT IO) () ->
   -- | Name of the entry to add
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 sinkEntry t src s = addPending (I.SinkEntry t src s)
 
 -- | Load an entry from a given file.
@@ -500,10 +524,10 @@ loadEntry ::
   -- | The compression method to use
   CompressionMethod ->
   -- | Name of the entry to add
-  EntrySelector ->
+  EntrySelectorPfm p ->
   -- | Path to the file to add
   FilePath ->
-  ZipArchive ()
+  ZipArchivePfm p ()
 loadEntry t s path = do
   -- NOTE The path is kept as an 'OsPath' and the values derived from the
   -- file status are forced, so that the pending actions do not retain a
@@ -531,10 +555,10 @@ copyEntry ::
   -- | Path to the archive to copy from
   FilePath ->
   -- | Name of the entry (in the source archive) to copy
-  EntrySelector ->
+  EntrySelectorPfm p ->
   -- | Name of the entry to insert (in the current archive)
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 copyEntry path s' s = do
   apath <- liftIO (canonicalizePath path)
   addPending (I.CopyEntry apath s' s)
@@ -548,10 +572,10 @@ packDirRecur ::
   CompressionMethod ->
   -- | How to get the 'EntrySelector' from a path relative to the root of
   -- the directory we pack
-  (FilePath -> ZipArchive EntrySelector) ->
+  (FilePath -> ZipArchivePfm p (EntrySelectorPfm p)) ->
   -- | Path to the directory to add
   FilePath ->
-  ZipArchive ()
+  ZipArchivePfm p ()
 packDirRecur t f = packDirRecur' t f (const $ return ())
 
 -- | The same as 'packDirRecur' but allows us to perform modifying actions
@@ -563,12 +587,12 @@ packDirRecur' ::
   CompressionMethod ->
   -- | How to get the 'EntrySelector' from a path relative to the root of
   -- the directory we pack
-  (FilePath -> ZipArchive EntrySelector) ->
+  (FilePath -> ZipArchivePfm p (EntrySelectorPfm p)) ->
   -- | How to modify an entry after creation
-  (EntrySelector -> ZipArchive ()) ->
+  (EntrySelectorPfm p -> ZipArchivePfm p ()) ->
   -- | Path to the directory to add
   FilePath ->
-  ZipArchive ()
+  ZipArchivePfm p ()
 packDirRecur' t f patch path = do
   files <- liftIO (listDirRecur path)
   forM_ files $ \x -> do
@@ -580,15 +604,15 @@ packDirRecur' t f patch path = do
 -- will happen.
 renameEntry ::
   -- | The original entry name
-  EntrySelector ->
+  EntrySelectorPfm p ->
   -- | The new entry name
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 renameEntry old new = addPending (I.RenameEntry old new)
 
 -- | Delete an entry from the archive. If it does not exist, nothing will
 -- happen.
-deleteEntry :: EntrySelector -> ZipArchive ()
+deleteEntry :: EntrySelectorPfm p -> ZipArchivePfm p ()
 deleteEntry s = addPending (I.DeleteEntry s)
 
 -- | Change the compression method of an entry. If it does not exist, nothing
@@ -597,8 +621,8 @@ recompress ::
   -- | The new compression method
   CompressionMethod ->
   -- | Name of the entry to re-compress
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 recompress t s = addPending (I.Recompress t s)
 
 -- | Set an entry comment. If that entry does not exist, nothing will happen.
@@ -608,13 +632,13 @@ setEntryComment ::
   -- | Text of the comment
   Text ->
   -- | Name of the entry to comment on
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 setEntryComment text s = addPending (I.SetEntryComment text s)
 
 -- | Delete an entry's comment. If that entry does not exist, nothing will
 -- happen.
-deleteEntryComment :: EntrySelector -> ZipArchive ()
+deleteEntryComment :: EntrySelectorPfm p -> ZipArchivePfm p ()
 deleteEntryComment s = addPending (I.DeleteEntryComment s)
 
 -- | Set the last modification date\/time. The specified entry may be
@@ -625,8 +649,8 @@ setModTime ::
   -- | New modification time
   UTCTime ->
   -- | Name of the entry to modify
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 setModTime time s = addPending (I.SetModTime time s)
 
 -- | Add an extra field. The specified entry may be missing, in that case
@@ -637,8 +661,8 @@ addExtraField ::
   -- | Body of the field
   ByteString ->
   -- | Name of the entry to modify
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 addExtraField n b s = addPending (I.AddExtraField n b s)
 
 -- | Delete an extra field by its type (tag). The specified entry may be
@@ -647,8 +671,8 @@ deleteExtraField ::
   -- | Tag (header id) of the extra field to delete
   Word16 ->
   -- | Name of the entry to modify
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 deleteExtraField n s = addPending (I.DeleteExtraField n s)
 
 -- | Set external file attributes. This function can be used to set file
@@ -661,40 +685,40 @@ setExternalFileAttrs ::
   -- | External file attributes
   Word32 ->
   -- | Name of the entry to modify
-  EntrySelector ->
-  ZipArchive ()
+  EntrySelectorPfm p ->
+  ZipArchivePfm p ()
 setExternalFileAttrs attrs s =
   addPending (I.SetExternalFileAttributes attrs s)
 
 -- | Perform an action on every entry in the archive.
 forEntries ::
   -- | The action to perform
-  (EntrySelector -> ZipArchive ()) ->
-  ZipArchive ()
+  (EntrySelectorPfm p -> ZipArchivePfm p ()) ->
+  ZipArchivePfm p ()
 forEntries action = getEntries >>= mapM_ action . M.keysSet
 
 -- | Set the comment of the entire archive.
-setArchiveComment :: Text -> ZipArchive ()
+setArchiveComment :: Text -> ZipArchivePfm p ()
 setArchiveComment text = addPending (I.SetArchiveComment text)
 
 -- | Delete the archive's comment if it's present.
-deleteArchiveComment :: ZipArchive ()
+deleteArchiveComment :: ZipArchivePfm p ()
 deleteArchiveComment = addPending I.DeleteArchiveComment
 
 -- | Undo the changes to a specific archive entry.
-undoEntryChanges :: EntrySelector -> ZipArchive ()
+undoEntryChanges :: EntrySelectorPfm p -> ZipArchivePfm p ()
 undoEntryChanges s = modifyActions f
   where
     f = S.filter ((/= Just s) . I.targetEntry)
 
 -- | Undo the changes to the archive as a whole (archive's comment).
-undoArchiveChanges :: ZipArchive ()
+undoArchiveChanges :: ZipArchivePfm p ()
 undoArchiveChanges = modifyActions f
   where
     f = S.filter ((/= Nothing) . I.targetEntry)
 
 -- | Undo all changes made in this editing session.
-undoAll :: ZipArchive ()
+undoAll :: ZipArchivePfm p ()
 undoAll = modifyActions (const S.empty)
 
 -- | Archive contents are not modified instantly, but instead changes are
@@ -704,7 +728,7 @@ undoAll = modifyActions (const S.empty)
 -- part of 'createArchive' or 'withArchive'), or can be forced explicitly
 -- with the help of this function. Once committed, changes take place in the
 -- file system and cannot be undone.
-commit :: ZipArchive ()
+commit :: Platform p => ZipArchivePfm p ()
 commit = do
   file <- getFilePath
   odesc <- getArchiveDescription
@@ -738,23 +762,23 @@ commit = do
 
 -- | Get the path of the actual archive file from inside of 'ZipArchive'
 -- monad.
-getFilePath :: ZipArchive FilePath
+getFilePath :: ZipArchivePfm p FilePath
 getFilePath = ZipArchive (gets zsFilePath)
 
 -- | Get the collection of pending actions.
-getPending :: ZipArchive (Seq (I.PendingAction 'Portable))
+getPending :: ZipArchivePfm p (Seq (I.PendingAction p))
 getPending = ZipArchive (gets zsActions)
 
 -- | Modify the collection of pending actions.
 modifyActions ::
-  (Seq (I.PendingAction 'Portable) -> Seq (I.PendingAction 'Portable)) ->
-  ZipArchive ()
+  (Seq (I.PendingAction p) -> Seq (I.PendingAction p)) ->
+  ZipArchivePfm p ()
 modifyActions f = ZipArchive (modify g)
   where
     g st = st{zsActions = f (zsActions st)}
 
 -- | Add a new action to the list of pending actions.
-addPending :: I.PendingAction 'Portable -> ZipArchive ()
+addPending :: I.PendingAction p -> ZipArchivePfm p ()
 addPending a = modifyActions (|> a)
 
 -- | The limit on the length of the targets of links that 'unpackInto'
@@ -778,7 +802,7 @@ removeInTheWay :: FilePath -> IO ()
 -- | Create symbolic links with the given targets for entries unpacked into
 -- the given directory, except those whose targets are unsafe and those
 -- that a directory is in the way of.
-createLinks :: FilePath -> [(EntrySelector, ByteString)] -> IO ()
+createLinks :: FilePath -> [(EntrySelectorPfm p, ByteString)] -> IO ()
 
 #ifdef mingw32_HOST_OS
 isLink _ = False
