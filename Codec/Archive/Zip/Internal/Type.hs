@@ -103,6 +103,12 @@ splitDirectories Portable = FP.splitDirectories
 splitDirectories PosixOnly = Posix.splitDirectories
 splitDirectories WindowsOnly = Windows.splitDirectories
 
+-- | Convert a path to folded case if necessary for comparisons on the
+-- requested platforms. Otherwise, do nothing.
+toComparable :: Portability -> Text -> Text
+toComparable PosixOnly = id
+toComparable _ = T.toCaseFold
+
 ----------------------------------------------------------------------------
 -- Entry selector
 
@@ -179,8 +185,8 @@ mkEntrySelectorPfm path =
     pieces = splitDirectories pfm path
     selector =
       EntrySelector
-        { esName = T.pack (intercalate "/" pieces),
-          esFolded = T.toCaseFold (T.pack (intercalate "\0" pieces))
+        { esName = (T.pack . intercalate "/") pieces,
+          esFolded = (toComparable pfm . T.pack . intercalate "\0") pieces
         }
     isBackslashFree = not . T.elem '\\' . getEntryName
     binLength = B.length . T.encodeUtf8 . getEntryName
