@@ -344,7 +344,7 @@ exceptionsSpec = do
       `shouldBe` "Cannot build selector from \"foo/\""
   it "describe missing entries" $ do
     s <- mkEntrySelector "foo"
-    show (EntryDoesNotExist "bar.zip" s)
+    show (EntryDoesNotExist "bar.zip" (SomeEntrySelector s))
       `shouldBe` "No such entry found: \"foo\" in \"bar.zip\""
   it "describe parsing failures" $
     show (ParsingFailed "bar.zip" "Unexpected end")
@@ -460,7 +460,7 @@ withArchiveSpec = do
       s <- mkEntrySelector "foo"
       createArchive path (return ())
       withArchive path (getEntry s)
-        `shouldThrow` (== EntryDoesNotExist path s)
+        `shouldThrow` (== EntryDoesNotExist path (SomeEntrySelector s))
   context "when the archive spans several disks" $
     it "throws 'ParsingFailed' exception" $ \path -> do
       s <- mkEntrySelector "foo"
@@ -716,7 +716,7 @@ copyEntrySpec = do
       createArchive vpath (return ())
       createArchive path (addEntry Store "foo" a)
       withArchive path (copyEntry vpath b b)
-        `shouldThrow` (== EntryDoesNotExist vpath b)
+        `shouldThrow` (== EntryDoesNotExist vpath (SomeEntrySelector b))
       withArchive path entryContents `shouldReturn` M.singleton a "foo"
       files <- listDirectory (FP.takeDirectory path)
       files `shouldMatchList` [FP.takeFileName path, FP.takeFileName vpath]

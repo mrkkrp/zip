@@ -1,6 +1,7 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveDataTypeable #-}
+{-# LANGUAGE ExistentialQuantification #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
 -- |
@@ -34,6 +35,7 @@ module Codec.Archive.Zip.Internal.Type
 
     -- * Exceptions
     ZipException (..),
+    SomeEntrySelector (..),
   )
 where
 
@@ -271,10 +273,26 @@ data ArchiveDescription = ArchiveDescription
 ----------------------------------------------------------------------------
 -- Exceptions
 
+-- | Wrapper for any kind of 'EntrySelectorP'. Useful in exception
+-- types where we no longer care about the platform type information.
+data SomeEntrySelector = forall pfm. SomeEntrySelector (EntrySelectorPfm pfm)
+
+instance Eq SomeEntrySelector where
+  (SomeEntrySelector s1) == (SomeEntrySelector s2) =
+    esFolded s1 == esFolded s2
+
+instance Ord SomeEntrySelector where
+  compare (SomeEntrySelector s1) (SomeEntrySelector s2) =
+    compare (esFolded s1) (esFolded s2)
+
+instance Show SomeEntrySelector where
+  show (SomeEntrySelector s1) =
+    show (unEntrySelector s1)
+
 -- | The bad things that can happen when you use the library.
 data ZipException
   = -- | Thrown when you try to get the contents of a non-existing entry
-    EntryDoesNotExist FilePath EntrySelector
+    EntryDoesNotExist FilePath SomeEntrySelector
   | -- | Thrown when attempting to decompress an entry compressed with an
     -- unsupported compression method or the library is compiled without
     -- support for it.

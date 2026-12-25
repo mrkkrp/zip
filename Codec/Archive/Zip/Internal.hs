@@ -554,7 +554,7 @@ copyEntries h path entries names editing =
     M.traverseWithKey
       ( \newName oldName ->
           case M.lookup oldName entries of
-            Nothing -> throwM (EntryDoesNotExist path oldName)
+            Nothing -> throwM (EntryDoesNotExist path (SomeEntrySelector oldName))
             Just oldDesc ->
               sinkEntry h newName (Borrowed oldDesc) src editing
               where

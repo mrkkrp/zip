@@ -44,7 +44,7 @@ selector =
     selectorOr = mkEntrySelector
     zipExceptions =
       concat . replicate 100 $
-        [ EntryDoesNotExist "/tmp/archive.zip" s
+        [ EntryDoesNotExist "/tmp/archive.zip" (SomeEntrySelector s)
         | Just s <- [mkEntrySelector "dir/file.txt"]
         ]
           <> [ UnsupportedCompressionMethod BZip2,

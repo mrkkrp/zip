@@ -96,6 +96,7 @@ module Codec.Archive.Zip
 
     -- ** Exceptions
     ZipException (..),
+    SomeEntrySelector (..),
 
     -- * Archive monad
     ZipArchive,
@@ -377,7 +378,7 @@ getEntrySource s = do
   path <- getFilePath
   mdesc <- M.lookup s <$> getEntries
   case mdesc of
-    Nothing -> throwM (EntryDoesNotExist path s)
+    Nothing -> throwM (EntryDoesNotExist path (SomeEntrySelector s))
     Just desc -> return (I.sourceEntry path desc True)
 
 -- | Stream the contents of an archive entry to the given 'Sink'.
