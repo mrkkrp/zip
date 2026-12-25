@@ -1,6 +1,7 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveDataTypeable #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 -- |
 -- Module      :  Codec.Archive.Zip.Internal.Type
@@ -19,6 +20,7 @@ module Codec.Archive.Zip.Internal.Type
     unEntrySelector,
     getEntryName,
     EntrySelectorPfm,
+    mkEntrySelectorPfm,
     Portability (..),
     Platform (..),
     EntrySelectorException (..),
@@ -155,10 +157,14 @@ instance Show (EntrySelectorPfm p) where
 --       than 65535 bytes
 --
 -- This function can throw an 'EntrySelectorException'.
-mkEntrySelector :: MonadThrow m => FilePath -> m (EntrySelectorPfm p)
-mkEntrySelector path =
-  if isPortable
-    && not hasDriveOrRoot
+mkEntrySelector :: MonadThrow m => FilePath -> m EntrySelector
+mkEntrySelector = mkEntrySelectorPfm
+
+mkEntrySelectorPfm ::
+  forall p m. (Platform p, MonadThrow m) => FilePath -> m (EntrySelectorPfm p)
+mkEntrySelectorPfm path =
+  if isValidPath pfm path
+    && not (hasDriveOrRoot pfm path)
     && not (FP.hasTrailingPathSeparator path)
     && ("." `notElem` pieces)
     && (".." `notElem` pieces)
@@ -167,14 +173,8 @@ mkEntrySelector path =
     then pure selector
     else throwM (InvalidEntrySelector path)
   where
-    isPortable =
-      Posix.isValid path
-        && Windows.isValid path
-    hasDriveOrRoot =
-      Windows.hasDrive path
-        || Posix.isDrive path
-        || any Windows.isPathSeparator (take 1 path)
-    pieces = FP.splitDirectories path
+    pfm = platform (Proxy @p)
+    pieces = splitDirectories pfm path
     selector =
       EntrySelector
         { esName = T.pack (intercalate "/" pieces),

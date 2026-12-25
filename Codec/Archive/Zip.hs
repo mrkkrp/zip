@@ -82,6 +82,7 @@ module Codec.Archive.Zip
     unEntrySelector,
     getEntryName,
     EntrySelectorPfm,
+    mkEntrySelectorPfm,
     Portability (..),
     Platform (..),
     EntrySelectorException (..),

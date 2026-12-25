@@ -830,7 +830,7 @@ getCDHeader = do
                 edExtraField = extraField,
                 edExternalFileAttrs = externalFileAttrs
               }
-       in return $ (,desc) <$> (fileName >>= mkEntrySelector . toPath)
+       in return $ (,desc) <$> (fileName >>= mkEntrySelectorPfm . toPath)
   where
     -- Some archivers separate path components with backslashes.
     toPath = T.unpack . T.replace (T.singleton '\\') (T.singleton '/')
