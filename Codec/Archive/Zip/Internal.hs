@@ -1,4 +1,5 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TupleSections #-}
@@ -74,57 +75,59 @@ import Data.Foldable (foldl')
 
 -- | The sum type describes all possible actions that can be performed on an
 -- archive.
-data PendingAction
+data PendingAction (p :: Portability)
   = -- | Add an entry given its 'Source'
     SinkEntry
       CompressionMethod
       (ConduitT () ByteString (ResourceT IO) ())
-      EntrySelector
+      (EntrySelectorPfm p)
   | -- | Add an entry given its content as a strict 'ByteString'.
-    StrictEntry CompressionMethod ByteString EntrySelector
+    StrictEntry CompressionMethod ByteString (EntrySelectorPfm p)
   | -- | Copy an entry from another archive without re-compression
-    CopyEntry FilePath EntrySelector EntrySelector
+    CopyEntry FilePath (EntrySelectorPfm p) (EntrySelectorPfm p)
   | -- | Change the name of the entry inside the archive
-    RenameEntry EntrySelector EntrySelector
+    RenameEntry (EntrySelectorPfm p) (EntrySelectorPfm p)
   | -- | Delete an entry from the archive
-    DeleteEntry EntrySelector
+    DeleteEntry (EntrySelectorPfm p)
   | -- | Change the compression method on an entry
-    Recompress CompressionMethod EntrySelector
+    Recompress CompressionMethod (EntrySelectorPfm p)
   | -- | Set the comment for a particular entry
-    SetEntryComment Text EntrySelector
+    SetEntryComment Text (EntrySelectorPfm p)
   | -- | Delete the comment of a particular entry
-    DeleteEntryComment EntrySelector
+    DeleteEntryComment (EntrySelectorPfm p)
   | -- | Set the modification time of a particular entry
-    SetModTime UTCTime EntrySelector
+    SetModTime UTCTime (EntrySelectorPfm p)
   | -- | Add an extra field to the specified entry
-    AddExtraField Word16 ByteString EntrySelector
+    AddExtraField Word16 ByteString (EntrySelectorPfm p)
   | -- | Delete an extra field of the specified entry
-    DeleteExtraField Word16 EntrySelector
+    DeleteExtraField Word16 (EntrySelectorPfm p)
   | -- | Set the comment for the entire archive
     SetArchiveComment Text
   | -- | Delete the comment of the entire archive
     DeleteArchiveComment
   | -- | Set an external file attribute for the specified entry
-    SetExternalFileAttributes Word32 EntrySelector
+    SetExternalFileAttributes Word32 (EntrySelectorPfm p)
 
 -- | A collection of maps describing how to produce entries in the resulting
 -- archive, keyed by the names of the entries to produce.
-data ProducingActions = ProducingActions
-  { paCopyEntry :: Map EntrySelector (FilePath, EntrySelector),
+data ProducingActions (p :: Portability) = ProducingActions
+  { paCopyEntry :: Map (EntrySelectorPfm p) (FilePath, EntrySelectorPfm p),
     paSinkEntry ::
-      Map EntrySelector (EntryOrigin, ConduitT () ByteString (ResourceT IO) ())
+      Map
+        (EntrySelectorPfm p)
+        (EntryOrigin, ConduitT () ByteString (ResourceT IO) ())
   }
 
 -- | A collection of editing actions, that is, actions that modify already
 -- existing entries.
-data EditingActions = EditingActions
-  { eaCompression :: Map EntrySelector CompressionMethod,
-    eaEntryComment :: Map EntrySelector Text,
-    eaDeleteComment :: Map EntrySelector (),
-    eaModTime :: Map EntrySelector UTCTime,
-    eaExtraField :: Map EntrySelector (Map Word16 ByteString),
-    eaDeleteField :: Map EntrySelector (Map Word16 ()),
-    eaExtFileAttr :: Map EntrySelector Word32
+data EditingActions (p :: Portability) = EditingActions
+  { eaCompression :: Map (EntrySelectorPfm p) CompressionMethod,
+    eaEntryComment :: Map (EntrySelectorPfm p) Text,
+    eaDeleteComment :: Map (EntrySelectorPfm p) (),
+    eaModTime :: Map (EntrySelectorPfm p) UTCTime,
+    eaExtraField :: Map (EntrySelectorPfm p) (Map Word16 ByteString),
+    eaDeleteField :: Map (EntrySelectorPfm p) (Map Word16 ()),
+    eaExtFileAttr :: Map (EntrySelectorPfm p) Word32
   }
 
 -- | The origin of entries that can be streamed into the archive.
@@ -203,9 +206,10 @@ zipVersion = Version [6, 3] []
 -- design decision to make it impossible to create non-portable archives
 -- with this library.
 scanArchive ::
+  Platform p =>
   -- | Path to archive to scan
   FilePath ->
-  IO (ArchiveDescription, Map EntrySelector EntryDescription)
+  IO (ArchiveDescription, Map (EntrySelectorPfm p) EntryDescription)
 scanArchive path = withBinaryFile path ReadMode $ \h -> do
   mecd <- locateECD path h
   case mecd of
@@ -286,14 +290,15 @@ sourceEntryFromHandle path h EntryDescription{..} d = do
 -- performed in one pass, and then they are applied in the most efficient
 -- way.
 commit ::
+  Platform p =>
   -- | Location of archive file to edit or create
   FilePath ->
   -- | Archive description
   ArchiveDescription ->
   -- | Current list of entries
-  Map EntrySelector EntryDescription ->
+  Map (EntrySelectorPfm p) EntryDescription ->
   -- | Collection of pending actions
-  Seq PendingAction ->
+  Seq (PendingAction p) ->
   IO ()
 commit path ArchiveDescription{..} entries xs =
   withNewFile path $ \h -> do
@@ -339,7 +344,7 @@ archivePrefixLength ::
   -- | Offset of the central directory
   Natural ->
   -- | Entries of the archive
-  Map EntrySelector EntryDescription ->
+  Map (EntrySelectorPfm p) EntryDescription ->
   IO Integer
 archivePrefixLength path cdOffset entries =
   if start == 0
@@ -385,7 +390,7 @@ withNewFile fpath action =
 
 -- | Determine what the comment in the new archive will look like given its
 -- original value and a collection of pending actions.
-predictComment :: Maybe Text -> Seq PendingAction -> Maybe Text
+predictComment :: Maybe Text -> Seq (PendingAction p) -> Maybe Text
 predictComment original xs =
   case S.index xs <$> S.findIndexR (isNothing . targetEntry) xs of
     Nothing -> original
@@ -399,9 +404,9 @@ toRecreatingActions ::
   -- | Name of the archive file where entries are found
   FilePath ->
   -- | Actual list of entries
-  Map EntrySelector EntryDescription ->
+  Map (EntrySelectorPfm p) EntryDescription ->
   -- | Actions that recreate the archive entries
-  Seq PendingAction
+  Seq (PendingAction p)
 toRecreatingActions path entries = E.foldl' f S.empty (M.keysSet entries)
   where
     f s e = s |> CopyEntry path e e
@@ -410,9 +415,9 @@ toRecreatingActions path entries = E.foldl' f S.empty (M.keysSet entries)
 -- 'EditingActions'—data that describes how to create the resulting archive.
 optimize ::
   -- | Collection of pending actions
-  Seq PendingAction ->
+  Seq (PendingAction p) ->
   -- | Optimized data
-  (ProducingActions, EditingActions)
+  (ProducingActions p, EditingActions p)
 optimize =
   foldl'
     f
@@ -542,19 +547,20 @@ copyEntries ::
   -- | Path to the file to copy the entries from
   FilePath ->
   -- | Entries of the file to copy the entries from
-  Map EntrySelector EntryDescription ->
+  Map (EntrySelectorPfm p) EntryDescription ->
   -- | 'Map' from name to use in the new archive to original name
-  Map EntrySelector EntrySelector ->
+  Map (EntrySelectorPfm p) (EntrySelectorPfm p) ->
   -- | Additional info that can influence result
-  EditingActions ->
+  EditingActions p ->
   -- | Info to generate central directory file headers later
-  IO (Map EntrySelector EntryDescription)
+  IO (Map (EntrySelectorPfm p) EntryDescription)
 copyEntries h path entries names editing =
   withBinaryFile path ReadMode $ \srcHandle ->
     M.traverseWithKey
       ( \newName oldName ->
           case M.lookup oldName entries of
-            Nothing -> throwM (EntryDoesNotExist path oldName)
+            Nothing ->
+              throwM (EntryDoesNotExist path (SomeEntrySelector oldName))
             Just oldDesc ->
               sinkEntry h newName (Borrowed oldDesc) src editing
               where
@@ -568,13 +574,13 @@ sinkEntry ::
   -- | Opened 'Handle' of zip archive file
   Handle ->
   -- | Name of the entry to add
-  EntrySelector ->
+  EntrySelectorPfm p ->
   -- | Origin of the entry (can contain additional info)
   EntryOrigin ->
   -- | Source of the entry contents
   ConduitT () ByteString (ResourceT IO) () ->
   -- | Additional info that can influence result
-  EditingActions ->
+  EditingActions p ->
   -- | Info to generate the central directory file headers later
   IO EntryDescription
 sinkEntry h s o src EditingActions{..} = do
@@ -711,7 +717,7 @@ writeCD ::
   -- | Commentary to the entire archive
   Maybe Text ->
   -- | Info about already written local headers and entry data
-  Map EntrySelector EntryDescription ->
+  Map (EntrySelectorPfm p) EntryDescription ->
   IO ()
 writeCD h comment m = do
   let cd = runPut (putCD m)
@@ -750,7 +756,7 @@ getLocalHeaderGap = do
   return (fileNameSize + extraFieldSize)
 
 -- | Parse central directory file headers and put them into a 'Map'.
-getCD :: Get (Map EntrySelector EntryDescription)
+getCD :: Platform p => Get (Map (EntrySelectorPfm p) EntryDescription)
 getCD = M.fromList . catMaybes <$> go
   where
     -- The headers end where another signature, such as that of a digital
@@ -769,7 +775,7 @@ getCD = M.fromList . catMaybes <$> go
 -- | Parse a single central directory file header after its signature. If
 -- it's a directory or a file compressed with an unsupported compression
 -- method, 'Nothing' is returned.
-getCDHeader :: Get (Maybe (EntrySelector, EntryDescription))
+getCDHeader :: Platform p => Get (Maybe (EntrySelectorPfm p, EntryDescription))
 getCDHeader = do
   versionMadeBy <- toVersion <$> getWord16le -- version made by
   versionNeeded <- toVersion <$> getWord16le -- version needed to extract
@@ -830,7 +836,7 @@ getCDHeader = do
                 edExtraField = extraField,
                 edExternalFileAttrs = externalFileAttrs
               }
-       in return $ (,desc) <$> (fileName >>= mkEntrySelector . toPath)
+       in return $ (,desc) <$> (fileName >>= mkEntrySelectorPfm . toPath)
   where
     -- Some archivers separate path components with backslashes.
     toPath = T.unpack . T.replace (T.singleton '\\') (T.singleton '/')
@@ -900,7 +906,7 @@ putExtraField = M.foldMapWithKey $ \headerId bs -> do
   putByteString b
 
 -- | Create 'ByteString' representing the entire central directory.
-putCD :: Map EntrySelector EntryDescription -> Put
+putCD :: Map (EntrySelectorPfm p) EntryDescription -> Put
 putCD = M.foldMapWithKey (putHeader CentralDirHeader)
 
 -- | Create 'ByteString' representing either a local file header or a
@@ -909,7 +915,7 @@ putHeader ::
   -- | Type of header to generate
   HeaderType ->
   -- | Name of entry to write
-  EntrySelector ->
+  EntrySelectorPfm p ->
   -- | Description of entry
   EntryDescription ->
   Put
@@ -1191,7 +1197,7 @@ withSaturation x =
     bound = maxBound :: b
 
 -- | Determine the target entry of an action.
-targetEntry :: PendingAction -> Maybe EntrySelector
+targetEntry :: PendingAction p -> Maybe (EntrySelectorPfm p)
 targetEntry (SinkEntry _ _ s) = Just s
 targetEntry (StrictEntry _ _ s) = Just s
 targetEntry (CopyEntry _ _ s) = Just s

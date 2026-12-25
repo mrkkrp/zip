@@ -1,7 +1,9 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 {-# OPTIONS_GHC -fno-warn-orphans #-}
 
 module Main (main) where
@@ -61,10 +63,10 @@ ffffffff = 0xffffffff
 -- of data locally is problematic and even more problematic on CI.
 main :: IO ()
 main = hspec $ do
-  describe "mkEntrySelector" mkEntrySelectorSpec
+  describe "mkEntrySelectorPfm" mkEntrySelectorPfmSpec
   describe "unEntrySelector" unEntrySelectorSpec
   describe "getEntryName" getEntryNameSpec
-  describe "EntrySelector" entrySelectorSpec
+  describe "EntrySelectorPfm" entrySelectorPfmSpec
   describe "exceptions" exceptionsSpec
   describe "decodeCP437" decodeCP437Spec
   describe "fromFileMode" fromFileModeSpec
@@ -244,96 +246,152 @@ instance Show (ZipArchive a) where
 ----------------------------------------------------------------------------
 -- Pure operations and periphery
 
-mkEntrySelectorSpec :: Spec
-mkEntrySelectorSpec = do
-  let rejects x =
-        mkEntrySelector x `shouldThrow` isEntrySelectorException x
-      accepts x = do
-        s <- mkEntrySelector x
-        getEntryName s `shouldBe` T.pack x
-  context "when absolute paths are passed" $
-    it "they are rejected" $
-      property $ \(RelPath x) ->
-        rejects ('/' : x)
-  context "when paths with a drive or a backslash at the start are passed" $
-    it "they are rejected" $ do
-      rejects "c:foo"
-      rejects "c:/foo"
-      rejects "c:\\foo"
-      rejects "\\foo"
-      rejects "\\\\server\\share\\foo"
+mkEntrySelectorPfmSpec :: Spec
+mkEntrySelectorPfmSpec = do
+  describe "Portable" $ do
+    let rejects x =
+          mkEntrySelector x `shouldThrow` isEntrySelectorException x
+        accepts x = do
+          s <- mkEntrySelector x
+          getEntryName s `shouldBe` T.pack x
+    context "when absolute paths are passed" $
+      it "they are rejected" $
+        property $ \(RelPath x) ->
+          rejects ('/' : x)
+    context "when paths with a drive or a backslash at the start are passed" $
+      it "they are rejected" $ do
+        rejects "c:foo"
+        rejects "c:/foo"
+        rejects "c:\\foo"
+        rejects "\\foo"
+        rejects "\\\\server\\share\\foo"
 #ifdef mingw32_HOST_OS
-  context "when paths with a backslash in the middle are passed" $
-    it "takes backslashes for path separators" $ do
-      s <- mkEntrySelector "foo\\bar"
-      getEntryName s `shouldBe` "foo/bar"
+    context "when paths with a backslash in the middle are passed" $
+      it "takes backslashes for path separators" $ do
+        s <- mkEntrySelector "foo\\bar"
+        getEntryName s `shouldBe` "foo/bar"
 #else
-  context "when paths with a backslash in the middle are passed" $
-    it "they are rejected" $ do
-      rejects "foo\\bar"
-      rejects "foo/bar\\baz"
+    context "when paths with a backslash in the middle are passed" $
+      it "they are rejected" $ do
+        rejects "foo\\bar"
+        rejects "foo/bar\\baz"
 #endif
-  context "when paths with trailing path separator are passed" $
-    it "they are rejected" $ do
-      rejects "foo/"
-      rejects "foo/bar/"
-  context "when paths with dot as path segment are passed" $
-    it "they are rejected" $ do
-      rejects "./foo/bar"
-      rejects "foo/./bar"
-      rejects "foo/bar/."
-  context "when paths with double dot as path segment are passed" $
-    it "they are rejected" $ do
-      rejects "../foo/bar"
-      rejects "foo/../bar"
-      rejects "foo/bar/.."
-  context "when too long paths are passed" $
-    it "rejects them" $ do
-      let path = replicate 0x10000 'a'
-      mkEntrySelector path `shouldThrow` isEntrySelectorException path
-  context "when paths have no segments" $
-    it "they are rejected" $ do
-      rejects "/"
-      rejects "//"
-  context "when correct paths are passed" $
-    it "adequately represents them" $ do
-      accepts "foo"
-      accepts "one/two/three"
-      accepts "something.txt"
+    context "when paths with trailing path separator are passed" $
+      it "they are rejected" $ do
+        rejects "foo/"
+        rejects "foo/bar/"
+    context "when paths with dot as path segment are passed" $
+      it "they are rejected" $ do
+        rejects "./foo/bar"
+        rejects "foo/./bar"
+        rejects "foo/bar/."
+    context "when paths with double dot as path segment are passed" $
+      it "they are rejected" $ do
+        rejects "../foo/bar"
+        rejects "foo/../bar"
+        rejects "foo/bar/.."
+    context "when too long paths are passed" $
+      it "rejects them" $ do
+        let path = replicate 0x10000 'a'
+        mkEntrySelector path `shouldThrow` isEntrySelectorException path
+    context "when paths have no segments" $
+      it "they are rejected" $ do
+        rejects "/"
+        rejects "//"
+    context "when correct paths are passed" $
+      it "adequately represents them" $ do
+        accepts "foo"
+        accepts "one/two/three"
+        accepts "something.txt"
+
+  describe "PosixOnly" $ do
+    let rejects x =
+          mkEntrySelectorPfm @PosixOnly x
+            `shouldThrow` isEntrySelectorException x
+        accepts x = do
+          s <- mkEntrySelectorPfm @PosixOnly x
+          getEntryName s `shouldBe` T.pack x
+
+    it "rejects paths containing backslashes" $ do
+      rejects "a\\b\\c"
+      rejects "one/two\\three"
+    it "allows characters forbidden in Windows paths" $ do
+      accepts "foo?"
+      accepts "foo*"
+      accepts "foo:"
+
+  describe "WindowsOnly" $ do
+    let rejects x =
+          mkEntrySelectorPfm @WindowsOnly x
+            `shouldThrow` isEntrySelectorException x
+        accepts x y = do
+          s <- mkEntrySelectorPfm @WindowsOnly x
+          getEntryName s `shouldBe` T.pack y
+
+    it "treats backslashes as separators" $ do
+      accepts "a\\b\\c" "a/b/c"
+      accepts "one/two\\three" "one/two/three"
+    it "rejects characters forbidden in Windows paths" $ do
+      rejects "foo?"
+      rejects "foo*"
+      rejects "foo:"
 
 unEntrySelectorSpec :: Spec
 unEntrySelectorSpec =
   context "when entry selector exists" $
     it "has corresponding path" . property $ \s ->
-      not . null . unEntrySelector $ s
+      not . null . unEntrySelector @Portable $ s
 
 getEntryNameSpec :: Spec
 getEntryNameSpec =
   context "when entry selector exists" $
     it "has corresponding representation" . property $ \s ->
-      not . T.null . getEntryName $ s
+      not . T.null . getEntryName @Portable $ s
 
-entrySelectorSpec :: Spec
-entrySelectorSpec = do
-  context "when entry selectors differ only in case" $
-    it "they are equal" $ do
-      s <- mkEntrySelector "Foo/Bar.txt"
-      s' <- mkEntrySelector "foo/bAR.TXT"
-      s `shouldBe` s'
-  context "when entry selector is shown" $
-    it "looks like its path" $ do
-      s <- mkEntrySelector "foo/bar.txt"
-      show s `shouldBe` show ("foo" </> "bar.txt")
-  context "when entry selectors are compared" $
-    it "they are ordered by their case-folded path pieces" . property $
-      forAll ((,) <$> selectorGen <*> selectorGen) $ \(s, s') ->
-        compare s s' `shouldBe` comparing foldedPieces s s'
+entrySelectorPfmSpec :: Spec
+entrySelectorPfmSpec = do
+  describe "Portable" $ do
+    context "when entry selectors differ only in case" $
+      it "they are equal" $ do
+        s <- mkEntrySelector "Foo/Bar.txt"
+        s' <- mkEntrySelector "foo/bAR.TXT"
+        s `shouldBe` s'
+    context "when entry selector is shown" $
+      it "looks like its path" $ do
+        s <- mkEntrySelector "foo/bar.txt"
+        show s `shouldBe` show ("foo" </> "bar.txt")
+    context "when entry selectors are compared" $
+      it "they are ordered by their case-folded path pieces" . property $
+        forAll ((,) <$> selectorGen @Portable <*> selectorGen) $ \(s, s') ->
+          compare s s' `shouldBe` comparing foldedPieces s s'
+
+  describe "PosixOnly" $ do
+    context "when entry selectors differ only in case" $ do
+      it "they are not equal" $ do
+        s <- mkEntrySelectorPfm @PosixOnly "Foo/Bar.txt"
+        s' <- mkEntrySelectorPfm @PosixOnly "foo/bAR.TXT"
+        s `shouldNotBe` s'
+      it "they are ordered by their split path pieces" . property $
+        forAll ((,) <$> selectorGen @PosixOnly <*> selectorGen) $ \(s, s') ->
+          compare s s' `shouldBe` comparing splitPieces s s'
+
+  describe "WindowsOnly" $ do
+    context "when entry selectors differ only in case" $ do
+      it "they are equal" $ do
+        s <- mkEntrySelectorPfm @WindowsOnly "Foo/Bar.txt"
+        s' <- mkEntrySelectorPfm @WindowsOnly "foo/bAR.TXT"
+        s `shouldBe` s'
+    context "when entry selectors are compared" $
+      it "they are ordered by their case-folded path pieces" . property $
+        forAll ((,) <$> selectorGen @WindowsOnly <*> selectorGen) $ \(s, s') ->
+          compare s s' `shouldBe` comparing foldedPieces s s'
   where
+    selectorGen :: Platform p => Gen (EntrySelectorPfm p)
     selectorGen = do
       pieces <- listOf1 (listOf1 (elements "aAb -!"))
-      maybe selectorGen return (mkEntrySelector (intercalate "/" pieces))
-    foldedPieces =
-      fmap (T.toCaseFold . T.pack) . FP.splitDirectories . unEntrySelector
+      maybe selectorGen return (mkEntrySelectorPfm (intercalate "/" pieces))
+    splitPieces = fmap T.pack . FP.splitDirectories . unEntrySelector
+    foldedPieces = fmap T.toCaseFold . splitPieces
 
 exceptionsSpec :: Spec
 exceptionsSpec = do
@@ -342,7 +400,7 @@ exceptionsSpec = do
       `shouldBe` "Cannot build selector from \"foo/\""
   it "describe missing entries" $ do
     s <- mkEntrySelector "foo"
-    show (EntryDoesNotExist "bar.zip" s)
+    show (EntryDoesNotExist "bar.zip" (SomeEntrySelector s))
       `shouldBe` "No such entry found: \"foo\" in \"bar.zip\""
   it "describe parsing failures" $
     show (ParsingFailed "bar.zip" "Unexpected end")
@@ -458,7 +516,7 @@ withArchiveSpec = do
       s <- mkEntrySelector "foo"
       createArchive path (return ())
       withArchive path (getEntry s)
-        `shouldThrow` (== EntryDoesNotExist path s)
+        `shouldThrow` (== EntryDoesNotExist path (SomeEntrySelector s))
   context "when the archive spans several disks" $
     it "throws 'ParsingFailed' exception" $ \path -> do
       s <- mkEntrySelector "foo"
@@ -714,7 +772,7 @@ copyEntrySpec = do
       createArchive vpath (return ())
       createArchive path (addEntry Store "foo" a)
       withArchive path (copyEntry vpath b b)
-        `shouldThrow` (== EntryDoesNotExist vpath b)
+        `shouldThrow` (== EntryDoesNotExist vpath (SomeEntrySelector b))
       withArchive path entryContents `shouldReturn` M.singleton a "foo"
       files <- listDirectory (FP.takeDirectory path)
       files `shouldMatchList` [FP.takeFileName path, FP.takeFileName vpath]
